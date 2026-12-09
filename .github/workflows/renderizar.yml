@@ -1,0 +1,56 @@
+name: Gerar desafio visual
+on:
+  workflow_dispatch:
+    inputs:
+      day:
+        description: Data da edição em AAAA-MM-DD
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: video-${{ inputs.day }}
+  cancel-in-progress: false
+
+jobs:
+  renderizar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DAY: ${{ inputs.day }}
+      TAG: video-${{ inputs.day }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validar data e procurar edição pronta
+        id: check
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$DAY" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
+          python3 -c 'import datetime,os; datetime.date.fromisoformat(os.environ["DAY"])'
+          if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq 'video.mp4'; then
+            echo "pronto=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Instalar ferramentas
+        if: steps.check.outputs.pronto != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg fonts-dejavu-core python3-pil python3-numpy
+      - name: Gerar e validar vídeo
+        if: steps.check.outputs.pronto != 'true'
+        run: |
+          /usr/bin/python3 gerar_video.py "$DAY" video.mp4
+          ffprobe -v error -show_entries stream=codec_name,width,height,duration -of compact video.mp4
+      - name: Disponibilizar MP4 para o Metricool
+        if: steps.check.outputs.pronto != 'true'
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" video.mp4
+          else
+            gh release create "$TAG" video.mp4 --target "$GITHUB_SHA" --title "Desafio visual · $DAY" --notes "Edição automática de $DAY."
+          fi
