@@ -130,7 +130,8 @@ def render(day,path):
                     x=55+184*j
                     d.rounded_rectangle((x,355,x+171,362),3,fill="#33485a")
                     f=1 if j<index else (local/21 if j==index else 0)
-                    if f>.02:d.rounded_rectangle((x,355,x+171*f,362),3,fill=TEAL)
+                    if f > .02:
+                        d.rectangle((x, 355, x + round(171 * f), 362), fill=TEAL)
                 d.rounded_rectangle((54,401,625,803),23,fill=PAPER)
                 paint(d,local)
                 step=max(j for j,s in enumerate(steps) if s[0]<=local)
