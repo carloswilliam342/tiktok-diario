@@ -41,7 +41,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq 'video.mp4'; then
+          if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq 'video-30fps.mp4'; then
             echo "pronto=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Instalar ferramentas
@@ -52,14 +52,19 @@ jobs:
       - name: Gerar e validar vídeo
         if: steps.check.outputs.pronto != 'true'
         run: |
-          /usr/bin/python3 gerar_video.py "$DAY" video.mp4
-          ffprobe -v error -show_entries stream=codec_name,width,height,duration -of compact video.mp4
+          /usr/bin/python3 gerar_video.py "$DAY" video-30fps.mp4
+          fps="$(ffprobe -v error -select_streams v:0 -show_entries stream=avg_frame_rate -of default=noprint_wrappers=1:nokey=1 video-30fps.mp4)"
+          if [[ "$fps" != "30/1" ]]; then
+            echo "::error::O vídeo precisa ter 30 FPS. O arquivo gerado tem $fps."
+            exit 1
+          fi
+          ffprobe -v error -show_entries stream=codec_name,width,height,duration,avg_frame_rate -of compact video-30fps.mp4
       - name: Disponibilizar MP4 para o Metricool
         if: steps.check.outputs.pronto != 'true'
         run: |
           set -euo pipefail
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" video.mp4
+            gh release upload "$TAG" video-30fps.mp4
           else
-            gh release create "$TAG" video.mp4 --target "$GITHUB_SHA" --title "Desafio visual · $DAY" --notes "Edição automática de $DAY."
+            gh release create "$TAG" video-30fps.mp4 --target "$GITHUB_SHA" --title "Desafio visual · $DAY" --notes "Edição automática de $DAY."
           fi

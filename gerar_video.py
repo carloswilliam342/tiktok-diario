@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-FPS = 20
+FPS = 30
 DURATION = 63
 W, H = 720, 1280
 BG, PAPER = "#102337", "#f2efdF"
