@@ -19,6 +19,11 @@ BG, PAPER = "#102337", "#f2efdF"
 TEAL, ORANGE = "#7ce0c6", "#ff7959"
 BLUE, DARK = "#285975", "#163145"
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans"
+INICIO_TRILHAS = dt.date(2026, 12, 10)
+TRILHAS = (
+    ("Monkeys Spinning Monkeys", "monkeys-spinning-monkeys.m4a"),
+    ("Fluffing a Duck", "fluffing-a-duck.m4a"),
+)
 
 @lru_cache(None)
 def font(size, bold):
@@ -115,9 +120,18 @@ def render(day,path):
     games=[puzzle_grid(rng),puzzle_memory(rng),puzzle_lines(rng)]
     rng.shuffle(games)
     with tempfile.TemporaryDirectory() as tmp:
-        wav=Path(tmp)/"audio.wav"
-        soundtrack(wav,rng)
-        cmd=["ffmpeg","-hide_banner","-loglevel","error","-y","-f","rawvideo","-pix_fmt","rgb24","-s",f"{W}x{H}","-r",str(FPS),"-i","-","-i",str(wav),"-c:v","libx264","-threads","3","-preset","veryfast","-crf","19","-pix_fmt","yuv420p","-c:a","aac","-b:a","96k","-movflags","+faststart",str(path)]
+        credito = None
+        if day >= INICIO_TRILHAS:
+            titulo, arquivo = TRILHAS[(day - INICIO_TRILHAS).days % len(TRILHAS)]
+            audio_path = Path(__file__).resolve().parent / "trilhas" / arquivo
+            credito = f"{titulo} — Kevin MacLeod"
+            audio_args = ["-c:a", "copy", "-metadata", "comment=" + credito +
+                          " (incompetech.com). Trecho editado. https://creativecommons.org/licenses/by/4.0/"]
+        else:
+            audio_path = Path(tmp) / "audio.wav"
+            soundtrack(audio_path, rng)
+            audio_args = ["-c:a", "aac", "-b:a", "96k"]
+        cmd=["ffmpeg","-hide_banner","-loglevel","error","-y","-f","rawvideo","-pix_fmt","rgb24","-s",f"{W}x{H}","-r",str(FPS),"-i","-","-i",str(audio_path),"-c:v","libx264","-threads","3","-preset","veryfast","-crf","19","-pix_fmt","yuv420p",*audio_args,"-movflags","+faststart",str(path)]
         with subprocess.Popen(cmd,stdin=subprocess.PIPE) as proc:
             for frame in range(FPS*DURATION):
                 t=frame/FPS; index=int(t//21); local=t%21
@@ -140,6 +154,9 @@ def render(day,path):
                 text(d,(55,899),lead,31,PAPER,True)
                 text(d,(55,957),sub,25,PAPER)
                 if index==2 and local>=17:text(d,(55,1030),"Quantas você acertou?",25,ORANGE,True)
+                if credito and t >= DURATION - 5:
+                    text(d, (55, 1067), credito, 19, PAPER)
+                    text(d, (55, 1095), "Trecho editado · incompetech.com · CC BY 4.0", 17, TEAL)
                 proc.stdin.write(im.tobytes())
             proc.stdin.close()
             if proc.wait():raise RuntimeError("FFmpeg não conseguiu gerar o MP4.")
