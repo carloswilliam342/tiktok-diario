@@ -1,0 +1,542 @@
+{
+  "name": "TikTok diário • Laboratório Visual",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "d03269d7-f52d-4b98-966b-f1ac5d206769",
+      "name": "Teste manual",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 0 9,15 * * *"
+            }
+          ]
+        }
+      },
+      "id": "b273f17a-5d54-48cf-9389-74b094fcd493",
+      "name": "Todo dia às 09h e 15h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e742429c-6c27-419e-8bf3-138aad90cafb",
+              "name": "repositorio",
+              "value": "SEU-USUARIO/tiktok-diario",
+              "type": "string"
+            },
+            {
+              "id": "531fc435-b4d5-4bf0-9378-13dd14b22a47",
+              "name": "branch",
+              "value": "main",
+              "type": "string"
+            },
+            {
+              "id": "5cecf199-4728-4483-8f69-df38e5455387",
+              "name": "horaPost",
+              "value": "19:00",
+              "type": "string"
+            },
+            {
+              "id": "45079b2c-e630-46bc-b3be-e40433d419c7",
+              "name": "userId",
+              "value": "5253674",
+              "type": "string"
+            },
+            {
+              "id": "89563759-1e0f-45ab-8c1e-2908b3094854",
+              "name": "blogId",
+              "value": "6827944",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "bb726f5a-7157-4cca-ba1b-fceb3b224a7a",
+      "name": "Configuração",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        230,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const c = $input.first().json;\nif (!/^[A-Za-z0-9-]+\\/[A-Za-z0-9_.-]+$/.test(c.repositorio) || c.repositorio.startsWith('SEU-USUARIO/')) throw new Error('Preencha repositorio no nó Configuração.');\nif (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(c.horaPost)) throw new Error('Use HH:mm no campo horaPost.');\nconst zone = 'America/Sao_Paulo';\nconst now = $now.setZone(zone);\nconst [hour,minute] = c.horaPost.split(':').map(Number);\nlet slot = now.set({hour,minute,second:0,millisecond:0});\nconst teste = $execution.mode !== 'production' || !$('Todo dia às 09h e 15h').isExecuted;\nif (now >= slot) {\n  if (!teste) throw new Error('O horário de hoje passou. Confira o fuso e os gatilhos.');\n  slot = slot.plus({days:1});\n}\nconst day = slot.toISODate();\nreturn [{json:{...c,day,zone,teste,dateTime:day+'T'+c.horaPost+':00',marker:'#Olhar'+day.replace(/-/g,''),deadline:now.plus({minutes:25}).toMillis()}}];"
+      },
+      "id": "cdd5a84a-5c7a-4ace-bfb1-0773ff87b754",
+      "name": "Preparar edição",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.github.com/repos/{{ $('Preparar edição').first().json.repositorio }}/actions/workflows/renderizar.yml/dispatches",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 60000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {ref: $('Preparar edição').first().json.branch, inputs: {day: $('Preparar edição').first().json.day}} }}"
+      },
+      "id": "8a1a102b-cd5f-4287-8f0b-973a7f803d16",
+      "name": "GitHub • gerar edição",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        690,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 1,
+        "unit": "minutes"
+      },
+      "id": "12369b92-d773-4ba4-9b6b-d41cac97dcc5",
+      "name": "Aguardar 1 minuto",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        910,
+        80
+      ],
+      "webhookId": "2cccb5f8-f9b6-4d47-95be-47cc56a93afc"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.github.com/repos/{{ $('Preparar edição').first().json.repositorio }}/releases/tags/video-{{ $('Preparar edição').first().json.day }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json",
+              "neverError": true
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "id": "5f85d7f7-218f-4147-806a-68e9053c54c1",
+      "name": "GitHub • buscar MP4",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1130,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const c=$('Preparar edição').first().json;\nconst {statusCode,body}=$input.first().json;\nif (statusCode !== 200 && statusCode !== 404) throw new Error('GitHub retornou HTTP '+statusCode+'. Verifique a credencial e o repositório.');\nconst asset=(body?.assets || []).find(a=>a.name==='video.mp4' && a.state==='uploaded' && a.size>0);\nif (!asset && Date.now()>c.deadline) throw new Error('MP4 indisponível após 25 minutos. Abra Actions → Gerar desafio visual no GitHub.');\nconst video=asset?.browser_download_url;\nif (video && !video.startsWith('https://github.com/'+c.repositorio+'/releases/download/')) throw new Error('Link de vídeo inesperado. Confira maiúsculas e minúsculas do repositorio.');\nreturn [{json:{pronto:Boolean(video),video:video || ''}}];"
+      },
+      "id": "10686a88-c34f-4205-9705-fbbac66256d5",
+      "name": "Conferir arquivo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1350,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "9bd2024f-3f7c-4183-936c-9ad78ce3f032",
+              "leftValue": "={{ $json.pronto }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f01be717-7c6d-4188-ab87-b564ea160c42",
+      "name": "MP4 pronto?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1570,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://app.metricool.com/api/v2/scheduler/posts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 60000
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "userId",
+              "value": "={{ $('Preparar edição').first().json.userId }}"
+            },
+            {
+              "name": "blogId",
+              "value": "={{ $('Preparar edição').first().json.blogId }}"
+            },
+            {
+              "name": "start",
+              "value": "={{ $('Preparar edição').first().json.day + 'T00:00:00' }}"
+            },
+            {
+              "name": "end",
+              "value": "={{ $('Preparar edição').first().json.day + 'T23:59:59' }}"
+            },
+            {
+              "name": "timezone",
+              "value": "={{ $('Preparar edição').first().json.zone }}"
+            }
+          ]
+        }
+      },
+      "id": "771e8f6f-5c20-4759-91a7-210e2b7acda2",
+      "name": "Metricool • ler calendário",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1800,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const c = $('Preparar edição').first().json;\nconst url = 'https://github.com/'+c.repositorio+'/releases/download/video-'+c.day+'/video.mp4';\nconst resp = $input.first().json.body;\nconst posts = Array.isArray(resp) ? resp : resp?.data;\nif (!Array.isArray(posts)) throw new Error('Resposta de calendário desconhecida. Agendamento interrompido.');\nconst tiktoks = posts.filter(p=>(p.providers || []).some(x=>String(x.network).toLowerCase()==='tiktok'));\nconst same = tiktoks.find(p=>String(p.text || '').includes(c.marker));\nconst ocupado = tiktoks.find(p=>p.publicationDate?.dateTime?.slice(0,16)===c.dateTime.slice(0,16));\nif (!same && ocupado) throw new Error('Já existe outro TikTok neste horário. Escolha um horário livre no nó Configuração.');\nif (same && (same.draft || same.providers.some(x=>String(x.network).toLowerCase()==='tiktok' && ['ERROR','DRAFT','AWAITING_CONFIRMATION'].includes(x.status)))) throw new Error('A edição já existe, mas exige atenção. Confira o status no calendário antes de reenviar.');\nconst captions=['Seu olho percebe antes do cronômetro? Faça os três testes.','Atenção, memória e percepção. Em qual teste você hesitou?','Três desafios visuais. Qual deles enganou você?','Consegue fechar os três sem pausar?'];\nconst dayIndex=Math.floor(Date.parse(c.day+'T12:00:00Z')/86400000);\nconst payload={text:captions[dayIndex % captions.length]+' #DesafioVisual '+c.marker,publicationDate:{dateTime:c.dateTime,timezone:c.zone},providers:[{network:'tiktok'}],media:[url],saveExternalMediaFiles:true,autoPublish:true,draft:false,tiktokData:{privacyOption:'PUBLIC_TO_EVERYONE',autoAddMusic:false}};\nreturn [{json:{acao:c.teste?'simulacao':same?'ja_agendado':'agendar',idExistente:same?.id || null,video:url,payload}}];"
+      },
+      "id": "c1360fe3-5261-496d-ab07-25d0cbff0ae8",
+      "name": "Preparar postagem",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2020,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "4bfffed5-aef9-4a3c-a132-22542c012b75",
+              "leftValue": "={{ $json.acao === 'agendar' && $execution.mode === 'production' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d6a1d340-72ed-4a79-ac20-5ad50a4e9267",
+      "name": "Pode agendar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://app.metricool.com/api/v2/scheduler/posts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 60000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.payload }}",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "userId",
+              "value": "={{ $('Preparar edição').first().json.userId }}"
+            },
+            {
+              "name": "blogId",
+              "value": "={{ $('Preparar edição').first().json.blogId }}"
+            }
+          ]
+        }
+      },
+      "id": "37b48242-f9f7-4952-b0d4-f22888b26a2a",
+      "name": "Metricool • agendar TikTok",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2460,
+        -110
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data=$input.first().json.body?.data;\nif(!data?.id) throw new Error('Sem ID de confirmação. Verifique o calendário antes de repetir.');\nreturn [{json:{resultado:'Agendamento criado',id:data.id,publicacao:data.publicationDate,redes:data.providers}}];"
+      },
+      "id": "5ab664ea-ce00-452d-8c9f-484c52503311",
+      "name": "Confirmar agendamento",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2690,
+        -110
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const p=$input.first().json;\nreturn [{json:{resultado:p.acao==='simulacao'?'Simulação concluída':'Edição já agendada',video:p.video,legenda:p.payload.text,publicacao:p.payload.publicationDate,idExistente:p.idExistente}}];"
+      },
+      "id": "753f3685-20a9-40b1-af99-b46c1a7c4f22",
+      "name": "Prévia ou edição existente",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2460,
+        120
+      ]
+    }
+  ],
+  "connections": {
+    "Teste manual": {
+      "main": [
+        [
+          {
+            "node": "Configuração",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Todo dia às 09h e 15h": {
+      "main": [
+        [
+          {
+            "node": "Configuração",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuração": {
+      "main": [
+        [
+          {
+            "node": "Preparar edição",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar edição": {
+      "main": [
+        [
+          {
+            "node": "GitHub • gerar edição",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GitHub • gerar edição": {
+      "main": [
+        [
+          {
+            "node": "Aguardar 1 minuto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aguardar 1 minuto": {
+      "main": [
+        [
+          {
+            "node": "GitHub • buscar MP4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GitHub • buscar MP4": {
+      "main": [
+        [
+          {
+            "node": "Conferir arquivo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conferir arquivo": {
+      "main": [
+        [
+          {
+            "node": "MP4 pronto?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "MP4 pronto?": {
+      "main": [
+        [
+          {
+            "node": "Metricool • ler calendário",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Aguardar 1 minuto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Metricool • ler calendário": {
+      "main": [
+        [
+          {
+            "node": "Preparar postagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar postagem": {
+      "main": [
+        [
+          {
+            "node": "Pode agendar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pode agendar?": {
+      "main": [
+        [
+          {
+            "node": "Metricool • agendar TikTok",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prévia ou edição existente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Metricool • agendar TikTok": {
+      "main": [
+        [
+          {
+            "node": "Confirmar agendamento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo",
+    "executionTimeout": 2100
+  },
+  "pinData": {}
+}
