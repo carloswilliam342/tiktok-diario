@@ -1,0 +1,65 @@
+name: Gerar desafio visual
+on:
+  schedule:
+    - cron: "17 11 * * *"  # 08h17 em Brasília (UTC-3)
+  workflow_dispatch:
+    inputs:
+      day:
+        description: Data opcional em AAAA-MM-DD (em branco usa hoje em Brasília)
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tiktok-diario-gerar-video
+  cancel-in-progress: false
+
+jobs:
+  renderizar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Definir data da edição
+        shell: bash
+        env:
+          DATA_ESCOLHIDA: ${{ inputs.day }}
+        run: |
+          set -euo pipefail
+          dia="${DATA_ESCOLHIDA:-$(TZ=America/Sao_Paulo date +%F)}"
+          [[ "$dia" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
+          python3 -c 'import datetime, sys; datetime.date.fromisoformat(sys.argv[1])' "$dia"
+          echo "DAY=$dia" >> "$GITHUB_ENV"
+          echo "TAG=video-$dia" >> "$GITHUB_ENV"
+      - name: Procurar edição pronta
+        id: check
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq 'video.mp4'; then
+            echo "pronto=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Instalar ferramentas
+        if: steps.check.outputs.pronto != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg fonts-dejavu-core python3-pil python3-numpy
+      - name: Gerar e validar vídeo
+        if: steps.check.outputs.pronto != 'true'
+        run: |
+          /usr/bin/python3 gerar_video.py "$DAY" video.mp4
+          ffprobe -v error -show_entries stream=codec_name,width,height,duration -of compact video.mp4
+      - name: Disponibilizar MP4 para o Metricool
+        if: steps.check.outputs.pronto != 'true'
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" video.mp4
+          else
+            gh release create "$TAG" video.mp4 --target "$GITHUB_SHA" --title "Desafio visual · $DAY" --notes "Edição automática de $DAY."
+          fi
