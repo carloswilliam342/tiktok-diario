@@ -12,6 +12,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from trilha_dinamica import gerar_trilha
+
+INICIO_DINAMICA = dt.date(2026, 12, 16)
 FPS = 30
 DURATION = 63
 W, H = 720, 1280
@@ -51,7 +54,7 @@ def puzzle_grid(rng):
         (0,"Compare as quatro fileiras.","Só uma abertura aponta para outro lado."),
         (5,"Já encontrou?","Olhe para a borda de cada anel."),
         (9,"Aqui está a diferente.",f"Linha {exception//4+1}, coluna {exception%4+1}."),
-        (15,"O que entregou a resposta?","A direção do corte quebra o padrão.")]
+        (15,"O que entregou a resposta?","A direção do corte quebra o padrão.")], "Atenção"
 
 def puzzle_memory(rng):
     cells = list(range(6)); rng.shuffle(cells)
@@ -70,7 +73,7 @@ def puzzle_memory(rng):
         (0,"Memorize a posição.","O círculo vai sumir em instantes."),
         (4.5,"Em qual casa ele estava?","Escolha um número de 1 a 6."),
         (11,f"Era a casa {target+1}.","Veja a posição que reapareceu."),
-        (16,"Um jeito de memorizar","Guarde a linha e depois a coluna.")]
+        (16,"Um jeito de memorizar","Guarde a linha e depois a coluna.")], "Mistério"
 
 def puzzle_lines(rng):
     top = rng.randrange(2)
@@ -95,7 +98,7 @@ def puzzle_lines(rng):
         (0,"Compare A com B.","Conte só o trecho horizontal."),
         (5,"A ou B?","As pontas inclinadas podem enganar."),
         (10,f"O traço {'AB'[top]} é maior.",f"As guias mostram a diferença de {delta} pixels."),
-        (16,"Confira o início das linhas.","Os dois traços começam no mesmo ponto.")]
+        (16,"Confira o início das linhas.","Os dois traços começam no mesmo ponto.")], "Ilusão"
 
 def soundtrack(path,rng):
     rate=24000
@@ -121,7 +124,13 @@ def render(day,path):
     rng.shuffle(games)
     with tempfile.TemporaryDirectory() as tmp:
         credito = None
-        if day >= INICIO_TRILHAS:
+        if day >= INICIO_DINAMICA:
+            audio_path = Path(tmp) / "trilha.m4a"
+            # A terceira etapa de cada jogo revela a resposta.
+            blocos = [(estilo, passos[2][0]) for _, _, passos, estilo in games]
+            comentario = gerar_trilha(day, blocos, DURATION / len(games), audio_path)
+            audio_args = ["-c:a", "copy", "-metadata", "comment=" + comentario]
+        elif day >= INICIO_TRILHAS:
             titulo, arquivo = TRILHAS[(day - INICIO_TRILHAS).days % len(TRILHAS)]
             audio_path = Path(__file__).resolve().parent / "trilhas" / arquivo
             credito = f"{titulo} — Kevin MacLeod"
@@ -135,7 +144,7 @@ def render(day,path):
         with subprocess.Popen(cmd,stdin=subprocess.PIPE) as proc:
             for frame in range(FPS*DURATION):
                 t=frame/FPS; index=int(t//21); local=t%21
-                title, paint, steps=games[index]
+                title, paint, steps, _=games[index]
                 im=Image.new("RGB",(W,H),BG); d=ImageDraw.Draw(im)
                 text(d,(55,119),"LABORATÓRIO VISUAL",22,TEAL,True)
                 text(d,(55,205),title[0],54,PAPER,True)
