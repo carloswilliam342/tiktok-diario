@@ -119,6 +119,9 @@ def soundtrack(path,rng):
         wav.writeframes((audio*32767).astype("<i2").tobytes())
 
 def render(day,path):
+    if day == dt.date(2026, 12, 16):
+        from pendulos import renderizar
+        return renderizar(path)
     rng=random.Random("laboratorio-visual-v1/"+day.isoformat())
     games=[puzzle_grid(rng),puzzle_memory(rng),puzzle_lines(rng)]
     rng.shuffle(games)
