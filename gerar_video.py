@@ -119,6 +119,11 @@ def soundtrack(path,rng):
         wav.writeframes((audio*32767).astype("<i2").tobytes())
 
 def render(day,path):
+    if day >= dt.date(2026, 12, 18):
+        from ilusoes import EPISODIOS, renderizar
+        if day.isoformat() not in EPISODIOS:
+            raise SystemExit(f"A edição interativa de {day.isoformat()} ainda precisa ser produzida.")
+        return renderizar(day, path)
     if day == dt.date(2026, 12, 16):
         from pendulos import renderizar
         return renderizar(path)

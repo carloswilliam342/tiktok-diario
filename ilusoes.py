@@ -1,0 +1,767 @@
+"""Três experiências de percepção para celular. Desenhos e trilhas procedurais."""
+
+import random
+import subprocess
+import tempfile
+from functools import lru_cache
+from math import ceil, cos, pi, sin
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+
+from trilha_dinamica import R, trecho
+
+W, H, FPS = 720, 1280, 30
+GOLD = "#ffcd75"
+MINT = "#77f9ed"
+WHITE = "#fffaf3"
+
+
+@lru_cache(None)
+def font(sz, style):
+    return ImageFont.truetype(
+        "/usr/share/fonts/truetype/dejavu/DejaVu" + style + ".ttf", sz
+    )
+
+
+def label(im, y, txt, sz, color=WHITE, style="Sans-Bold", x=348, maxw=603, shadow=0):
+    draw = ImageDraw.Draw(im)
+    while draw.textlength(txt, font=font(sz, style)) > maxw:
+        sz -= 1
+    draw.text(
+        (x, y),
+        txt,
+        fill=color,
+        font=font(sz, style),
+        anchor="mm",
+        stroke_width=shadow,
+        stroke_fill="#1d1630",
+    )
+
+
+def dot(d, x, y, r, c):
+    d.ellipse((x - r, y - r, x + r, y + r), fill=c)
+
+
+def ease(t):
+    t = max(0, min(1, t))
+    return t * t * (3 - 2 * t)
+
+
+def glow(im, layer, r=9):
+    blur = (
+        layer.resize((layer.width // 3, layer.height // 3))
+        .filter(ImageFilter.GaussianBlur(r / 3))
+        .resize(layer.size)
+    )
+    im.paste(ImageChops.add(im, ImageChops.add(layer, blur)))
+
+
+@lru_cache(None)
+def sky():
+    y, x = np.mgrid[0:H, 0:W]
+    g = np.exp(-((x - 346) ** 2 + (y - 600) ** 2) / 124000)
+    a = np.stack([3 + g * 5, 5 + g * 25, 19 + g * 29], axis=-1)
+    a += np.random.default_rng(9).normal(size=(H, W, 1)) * 1.35
+    return Image.fromarray(np.clip(a, 0, 255).astype("uint8"))
+
+
+@lru_cache(None)
+def wings():
+    rng = np.random.default_rng(217)
+    lines = []
+
+    def curve(pts, clr, width=1):
+        z = np.linspace(0, 1, 81)[:, None]
+        p, q, r, s = map(np.array, pts)
+        path = (
+            p * (1 - z) ** 3
+            + 3 * q * (1 - z) ** 2 * z
+            + 3 * r * (1 - z) * z**2
+            + s * z**3
+        )
+        lines.append((path, clr, width))
+        return path
+
+    # Two forewings and two scalloped hindwings, with cells radiating from the thorax.
+    for upper in (True, False):
+        if upper:
+            org = (8, -28)
+            edge = curve([(13, -48), (98, -174), (332, -286), (292, -171)], GOLD, 3)
+            rim = curve([(292, -171), (284, -24), (218, 42), (42, 12)], GOLD, 2)
+            contour = np.vstack((edge, rim))
+            fill = "#137376"
+        else:
+            org = (10, 0)
+            edge = curve([(32, 12), (222, -10), (252, 121), (151, 164)], MINT, 2)
+            rim = curve([(151, 164), (59, 212), (12, 103), (8, 8)], MINT, 2)
+            contour = np.vstack((edge, rim))
+            fill = "#3757a2"
+        for k in np.linspace(0.05, 0.97, 23):
+            p = org + (contour - org) * k
+            lines.append((p, fill, 1))
+        for k in range(14, 151, 12):
+            end = contour[k]
+            bend = np.array([14, -28 if upper else 15])
+            for sign in [-1, 1]:
+                pt = contour[k + sign * 5]
+                curve(
+                    [
+                        org,
+                        0.72 * np.array(org) + 0.28 * pt + bend,
+                        0.72 * pt + 0.28 * np.array(org) + bend * sign,
+                        end,
+                    ],
+                    ("#45dcdf" if upper else "#7e98fb"),
+                    1,
+                )
+            cx, cy = org + 0.86 * (end - org)
+            a = np.linspace(0, 2 * pi, 29)
+            for r in [3, 6, 8]:
+                lines.append(
+                    (
+                        np.array([cx + np.cos(a) * r, cy + np.sin(a) * r]).T,
+                        GOLD if upper else MINT,
+                        1,
+                    )
+                )
+        for k in [0.78, 0.94]:
+            lines.append((org + (contour - org) * k, GOLD if upper else MINT, 2))
+        for n in range(750):
+            p = org + (contour[rng.integers(len(contour))] - org) * rng.random() ** 0.55
+            lines.append(
+                (
+                    np.array([p]),
+                    rng.choice([GOLD, MINT, "#fafaff"]),
+                    rng.choice([1, 1, 2]),
+                )
+            )
+    curve([(2, -65), (9, -112), (62, -137), (68, -166)], GOLD, 2)
+    lines.append((np.array([[68, -166]]), GOLD, 5))
+    pts = np.vstack([p for p, c, w in lines])
+    return pts.T, [(len(p), str(c), int(w)) for p, c, w in lines]
+
+
+@lru_cache(None)
+def butterfly_frame(k):
+    t = k / FPS
+    (u, v), parts = wings()
+    # Orthographic projection. Both depth interpretations yield identical frames.
+    angle = 2 * pi * t / 6 + 0.35
+    fold = 0.39 + 0.34 * np.sin(pi * t - 0.004 * v) + 0.08 * u / 310
+    x = u * np.cos(fold)
+    z = u * np.sin(fold)
+    layer = Image.new("RGB", (680, 550))
+    d = ImageDraw.Draw(layer)
+    for sign in (-1, 1):
+        coords = (
+            np.column_stack(
+                [
+                    340 + sign * x * cos(angle) + z * sin(angle),
+                    285 + v + 10 * sin(t * pi),
+                ]
+            )
+            .round()
+            .astype(int)
+            .tolist()
+        )
+        offset = 0
+        for idx, (n, c, w) in enumerate(parts):
+            if n == 1:
+                px, py = coords[offset]
+                if idx % 31 == 0 and cos(0.91 * idx + pi * t) > 0.4:
+                    dot(d, px, py, w + 1, c)
+                else:
+                    d.point((px, py), c)
+            else:
+                d.line(list(map(tuple, coords[offset : offset + n])), c, width=w)
+            offset += n
+    y = 285 + 10 * sin(t * pi)
+    for j in range(20):
+        dot(d, 340, y - 58 + j * 8, 10 - j * 0.34, "#d17f39")
+        dot(d, 339, y - 59 + j * 8, 6 - j * 0.23, "#ffdf91")
+    dot(d, 340, y - 66, 13, GOLD)
+    dot(d, 340, y - 70, 7, WHITE)
+    light = Image.new("RGB", layer.size)
+    glow(light, layer, 11)
+    return light
+
+
+def butterfly(t):
+    im = sky().copy()
+    d = ImageDraw.Draw(im)
+    rng = random.Random(813)
+    for _ in range(240):
+        x, y, r, p = (
+            rng.random() * W,
+            rng.random() * H,
+            rng.random() ** 2 * 1.6,
+            rng.random() * 6.28,
+        )
+        a = 0.6 + 0.38 * sin(p + pi * t)
+        dot(
+            d,
+            x + 6 * sin(p + t * pi / 3),
+            (y - t * H / 24) % H,
+            r,
+            tuple(int(q * a) for q in (74, 167, 198)),
+        )
+    box = (8, 330, 688, 880)
+    im.paste(ImageChops.add(im.crop(box), butterfly_frame(round(t * FPS) % 180)), box)
+    if t < 6:
+        lines = ("Consegue inverter", "o giro da borboleta?", "Tente só com o olhar.")
+    elif t < 12:
+        lines = ("Olhe para a ponta", "de uma asa.", "Imagine que ela passa na frente.")
+    elif t < 18:
+        lines = (
+            "Na próxima volta,",
+            "troque o sentido.",
+            "Imagine a mesma ponta passando atrás.",
+        )
+    else:
+        lines = ("O giro mudou", "pra você?", "Sem pistas de profundidade, dá para")
+    label(im, 203, lines[0], 49)
+    label(im, 262, lines[1], 52, GOLD, "Serif-Bold")
+    label(im, 925, lines[2], 32, MINT)
+    if t >= 18:
+        label(im, 965, "ver o giro nos dois sentidos.", 32, MINT)
+    return im
+
+
+def renderizar(day, destino):
+    title, frame, score = EPISODIOS[day.isoformat()]
+    duration = sum(d for _, d, _ in score)
+    audio = np.concatenate(
+        [
+            trecho(style, [day.toordinal(), j], length, cues)
+            for j, (style, length, cues) in enumerate(score)
+        ]
+    )
+    with tempfile.TemporaryDirectory() as folder:
+        data = Path(folder) / "audio.f32"
+        audio.astype("<f4").tofile(data)
+        meta = f"Trilha original dinâmica | {day.isoformat()} | {title} | @cincia.tecnologia"
+        cmd = [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-s",
+            f"{W}x{H}",
+            "-r",
+            str(FPS),
+            "-i",
+            "-",
+            "-f",
+            "f32le",
+            "-ar",
+            str(R),
+            "-ac",
+            "1",
+            "-i",
+            str(data),
+            "-af",
+            "loudnorm=I=-16:TP=-2:LRA=8",
+            "-ar",
+            str(R),
+            "-c:a",
+            "aac",
+            "-b:a",
+            "160k",
+            "-c:v",
+            "libx264",
+            "-threads",
+            "3",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "17",
+            "-pix_fmt",
+            "yuv420p",
+            "-metadata",
+            "comment=" + meta,
+            "-metadata",
+            "title=" + title,
+            "-movflags",
+            "+faststart",
+            str(destino),
+        ]
+        with subprocess.Popen(cmd, stdin=subprocess.PIPE) as proc:
+            for k in range(FPS * duration):
+                proc.stdin.write(frame(k / FPS).tobytes())
+            proc.stdin.close()
+            if proc.wait():
+                raise RuntimeError("Falha na renderização")
+
+
+EPISODIOS = {
+    "2026-12-18": (
+        "O giro da borboleta | rotação ambígua",
+        butterfly,
+        [(0, 24, [6, 12, 18])],
+    ),
+}
+
+
+@lru_cache(None)
+def sunset():
+    # A single illustration is held unchanged following adaptation to radial motion.
+    rng = random.Random(7219)
+    y, x = np.mgrid[:H, :W]
+
+    def gradient(points):
+        return np.stack(
+            [
+                np.interp(y, [j[0] for j in points], [j[1][i] for j in points])
+                for i in range(3)
+            ],
+            axis=2,
+        )
+
+    a = gradient(
+        [
+            (0, (10, 7, 34)),
+            (220, (42, 25, 80)),
+            (430, (179, 66, 121)),
+            (617, (255, 124, 88)),
+            (765, (255, 185, 103)),
+            (800, (181, 90, 118)),
+            (990, (59, 31, 92)),
+            (1240, (11, 9, 41)),
+        ]
+    )
+    a += np.exp(-((x - 348) ** 2 + (y - 597) ** 2) / 30000)[:, :, None] * [43, 52, 8]
+    a += np.random.default_rng(483).normal(size=(H, W, 1)) * 2
+    im = Image.fromarray(a.clip(0, 255).astype("uint8"))
+    d = ImageDraw.Draw(im)
+    for j in range(93):
+        dot(
+            d, rng.randrange(W), rng.randrange(292, 455), rng.uniform(0, 1.5), "#ffcaab"
+        )
+    for j in range(16):
+        xx, yy = rng.randrange(W), rng.randrange(362, 682)
+        for k in range(12):
+            xx += rng.randrange(-28, 27)
+            yy += rng.randrange(-3, 5)
+            l = rng.randrange(10, 97)
+            d.ellipse(
+                (xx - l, yy, xx + l, yy + rng.randrange(1, 5)),
+                rng.choice(["#f38989", "#ffac86", "#e87989"]),
+            )
+    for j in range(-135, 136):
+        w = (135**2 - j * j) ** 0.5
+        d.line(
+            (348 - w, 597 + j, 348 + w, 597 + j),
+            (255, 249 - int(81 * (j + 135) / 270), 169 - int(94 * (j + 135) / 270)),
+        )
+    for j in range(9):
+        yy = 628 + 11 * j
+        w = (135**2 - (yy - 597) ** 2) ** 0.5
+        d.rectangle((348 - w, yy, 348 + w, yy + 2 + j * 0.52), "#ff8561")
+
+    def mountain(controls, color, ground, trees):
+        z = np.arange(W)
+        h = np.interp(z, *zip(*controls))
+        for scale, amp in [(53, 17), (23, 11), (9, 5), (4, 3), (1, 2)]:
+            xs = np.arange(0, W + scale, scale)
+            h += np.interp(z, xs, [rng.uniform(-amp, amp) for _ in xs])
+        d.polygon([(0, ground)] + list(enumerate(h.tolist())) + [(W, ground)], color)
+        if trees:
+            for i in range(0, W, 3):
+                height = rng.uniform(7, trees)
+                d.polygon(
+                    [(i - 4, h[i] + 6), (i, h[i] - height), (i + 4, h[i] + 6)], color
+                )
+
+    mountain(
+        [
+            (0, 520),
+            (120, 552),
+            (210, 659),
+            (252, 625),
+            (350, 718),
+            (488, 586),
+            (562, 613),
+            (714, 510),
+        ],
+        "#bb536d",
+        759,
+        0,
+    )
+    mountain(
+        [
+            (0, 463),
+            (72, 511),
+            (192, 665),
+            (270, 706),
+            (346, 747),
+            (440, 720),
+            (563, 648),
+            (719, 549),
+        ],
+        "#773766",
+        764,
+        0,
+    )
+    mountain(
+        [
+            (0, 591),
+            (108, 649),
+            (177, 723),
+            (260, 739),
+            (355, 780),
+            (525, 743),
+            (615, 678),
+            (719, 631),
+        ],
+        "#47234e",
+        781,
+        20,
+    )
+    lake = (
+        im.crop((0, 439, W, 781))
+        .transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+        .resize((W, 467))
+    )
+    lake = Image.blend(lake, im.crop((0, 781, W, 1248)), 0.38)
+    for i in range(467):
+        row = lake.crop((0, i, W, i + 1))
+        dx = int(rng.gauss(0, 3 + i / 27))
+        im.paste(row, (dx, i + 781))
+    for j in range(1050):
+        yy = rng.uniform(783, 1160)
+        xx = rng.randrange(W)
+        width = rng.uniform(1, 10 + (yy - 782) * 0.12)
+        c = rng.choice(["#da6281", "#F59186", "#713965", "#4f2964"])
+        if abs(xx - 348) < rng.uniform(5, 30 + (yy - 781) * 0.36):
+            c = rng.choice(["#ffaa6a", "#ffd586", "#ff895e"])
+        d.line((xx - width, yy, xx + width, yy), c, rng.randint(1, 3))
+    for j in range(8):
+        xx, yy = rng.randint(209, 486), rng.randint(364, 507)
+        r = rng.randrange(7, 20)
+        d.line(
+            [
+                (xx - r, yy - r * 0.27),
+                (xx - r * 0.4, yy - r * 0.28),
+                (xx, yy),
+                (xx + r * 0.3, yy - r * 0.4),
+                (xx + r, yy - r * 0.6),
+            ],
+            "#311932",
+            3,
+        )
+    # Sailboat and its reflection.
+    ink = "#1f1234"
+    d.polygon([(268, 865), (389, 865), (370, 882), (290, 882)], ink)
+    d.line((331, 748, 331, 868), ink, 4)
+    d.polygon([(326, 757), (278, 854), (326, 850)], ink)
+    d.polygon([(338, 773), (384, 858), (338, 850)], "#fff0aa")
+    d.polygon([(332, 748), (355, 755), (332, 759)], "#ff5342")
+    for j in range(30):
+        xx = rng.randrange(306, 365)
+        yy = 884 + j * 3
+        d.line((xx - 22, yy, xx + 15, yy), ink, 2)
+    mountain(
+        [(0, 874), (133, 1008), (350, 1205), (551, 1039), (719, 946)],
+        "#140e2a",
+        1280,
+        25,
+    )
+    for side in [0, 1]:
+        for i in range(33):
+            xx = rng.randrange(181)
+            yy = 960 + xx * 1.07
+            h = rng.uniform(65, 420) * (1 - xx / 240)
+            if side:
+                xx = 720 - xx
+            for j in range(40):
+                top = yy - h + j * h / 40
+                size = h * (0.01 + 0.15 * j / 40) * rng.uniform(0.4, 1)
+                d.polygon(
+                    [
+                        (xx - size, top + h * 0.1),
+                        (xx, top - 9),
+                        (xx + size, top + h * 0.1),
+                        (xx, top + h * 0.08),
+                    ],
+                    "#0c0b20",
+                )
+    return im
+
+
+@lru_cache(None)
+def tunnel_map():
+    y, x = np.mgrid[:H, :W].astype("float32")
+    x -= 348
+    y -= 597
+    r = np.hypot(x, y)
+    theta = np.arctan2(y, x)
+    # Continuous radial drift at 1.5 cycles/s, with a low-contrast peripheral fade.
+    phase = 4 * theta + 42 * np.log(1 + r / 146) + 0.64 * np.sin(12 * theta)
+    mask = np.minimum(1, np.maximum(0.08, np.minimum((y + 327) / 128, (302 - y) / 134)))
+    mask = (mask * np.minimum(1, r / 34) * 15).astype("uint16")
+    return ((phase * (256 / (2 * pi))).astype("int32") % 256 + mask * 256).astype(
+        "uint16"
+    )
+
+
+@lru_cache(None)
+def palette(k):
+    p = (np.arange(256) + k * 256 / 20) % 256
+    colors = [
+        (34, 15, 72),
+        (105, 55, 167),
+        (249, 103, 143),
+        (255, 185, 86),
+        (255, 233, 155),
+        (159, 241, 215),
+        (18, 147, 196),
+        (43, 35, 115),
+        (34, 15, 72),
+    ]
+    cols = np.stack(
+        [np.interp(p, np.linspace(0, 256, 9), c) for c in zip(*colors)], axis=1
+    )
+    return (
+        (
+            np.array([12, 7, 36])
+            + (cols[None, :, :] - [12, 7, 36]) * np.linspace(0, 1, 16)[:, None, None]
+        )
+        .reshape(-1, 3)
+        .astype("uint8")
+    )
+
+
+def spiral(t):
+    if t < 20:
+        im = Image.fromarray(palette(round(t * FPS) % 20)[tunnel_map()])
+        label(im, 187, "Fixe o olhar no ponto.", 52)
+        label(im, 252, "Depois, observe a paisagem.", 33, "#ffd398")
+        d = ImageDraw.Draw(im)
+        dot(d, 348, 597, 36, "#180c31")
+        d.arc((319, 568, 377, 626), -90, 270 - 360 * t / 20, fill="#ffd578", width=4)
+        dot(d, 348, 597, 8, WHITE)
+        label(im, 945, str(ceil(20 - t)) + " s", 46, "#ffce86", "SansMono-Bold")
+        label(im, 1006, "Pode piscar normalmente.", 27)
+    else:
+        im = sunset().copy()
+        if t < 23:
+            d = ImageDraw.Draw(im)
+            dot(d, 348, 597, 8, "#361435")
+        elif t < 27:
+            label(im, 173, "O sol se mexeu?", 56, "#ffda95", "Serif-Bold")
+            label(im, 248, "A paisagem está parada.", 35)
+        else:
+            label(im, 148, "Pós-efeito de movimento", 43, "#ffda95")
+            label(im, 206, "A visão se adapta ao movimento.", 31)
+            label(im, 254, "O cenário pode parecer se expandir.", 31)
+    return im
+
+
+EPISODIOS["2026-12-19"] = (
+    "O sol se mexeu? | espiral e paisagem estática",
+    spiral,
+    [(2, 32, [20, 27])],
+)
+
+
+def marker(im, n, txt, fg, bg):
+    label(im, 130, f"0{n} / 03   {txt}", 25, fg, "SansMono-Bold")
+    d = ImageDraw.Draw(im)
+    for i in range(3):
+        x = 288 + 42 * i
+        d.rounded_rectangle((x, 160, x + 36, 166), 3, fill=fg if i < n else bg)
+
+
+def vanish(t):
+    base = "#040719"
+    im = Image.new("RGB", (W, H), base)
+    d = ImageDraw.Draw(im)
+    yellow = "#ffdf3c"
+    # A moving mask. The targets are always drawn last, including during the reveal.
+    theta = min(15, t) * 0.91
+    cs, sn = cos(theta), sin(theta)
+    fade = 1 - 0.88 * ease((t - 15) * 1.7)
+    ink = tuple(round(a + (b - a) * fade) for a, b in [(4, 40), (7, 100), (25, 244)])
+    for i in range(-12, 13):
+        for j in range(-12, 13):
+            px = 348 + 43 * (i * cs - j * sn)
+            py = 590 + 43 * (i * sn + j * cs)
+            if px < -12 or px > 732 or py < 292 or py > 872:
+                continue
+            for dx, dy in [(cs, sn), (-sn, cs)]:
+                d.line((px - 10 * dx, py - 10 * dy, px + 10 * dx, py + 10 * dy), ink, 4)
+    for x, y in [(171, 450), (525, 450), (348, 791)]:
+        dot(d, x, y, 19, base)
+        dot(d, x, y, 12, yellow)
+        if t >= 15:
+            r = 25 + 12 * ease(t - 15)
+            d.ellipse((x - r, y - r, x + r, y + r), outline=yellow, width=2)
+    dot(d, 348, 590, 30, base)
+    dot(d, 348, 590, 11 + 2 * cos(t * 2 * pi), "#ff456c")
+    marker(im, 1, "SUMIÇO", yellow, "#42386c")
+    if t < 15:
+        label(im, 227, "Olhe só para o ponto vermelho.", 47)
+        label(im, 942, "Algum ponto amarelo sumiu?", 43, yellow)
+        d.rectangle((148, 1004, 548, 1009), "#272e61")
+        d.rectangle((148, 1004, 148 + 400 * t / 15, 1009), "#ff456c")
+    elif t < 18:
+        label(im, 227, "Olhe para os pontos amarelos.", 46)
+        label(im, 945, "Os três ficaram aqui o tempo todo.", 34, yellow)
+    else:
+        label(im, 227, "Cegueira induzida por movimento", 35)
+        label(im, 932, "O fundo em movimento pode", 34, yellow)
+        label(im, 980, "fazer pontos fixos sumirem da vista.", 32)
+    return im
+
+
+@lru_cache(None)
+def arcade():
+    im = Image.new("RGB", (W, H), "#f7dbbd")
+    d = ImageDraw.Draw(im)
+    for i in range(0, W, 13):
+        for j in range(0, H, 13):
+            dot(d, i, j, 1, "#eabd9c")
+    # Bold racing stripes around the test field.
+    for y in [345, 846]:
+        d.rectangle((0, y, 720, y + 32), "#331649")
+        for x in range(-40, 730, 44):
+            d.polygon(
+                [(x, y), (x + 24, y), (x + 6, y + 32), (x - 18, y + 32)], "#fb613c"
+            )
+    return im
+
+
+def race(t):
+    im = arcade().copy()
+    dark = "#271038"
+    red = "#c12d19"
+    marker(im, 2, "CORRIDA", dark, "#d09c82")
+    d = ImageDraw.Draw(im)
+    # Both edges see the same local contrast, four stripe widths apart.
+    f = ease((t - 6.8) * 2) - ease((t - 12.4) * 2)
+    for i in range(30):
+        g = int((26 if i % 2 else 231) * (1 - f) + 134 * f)
+        d.rectangle((i * 24, 378, i * 24 + 23, 845), (g, g, g))
+    x = 54 + round(564 * (1 - abs(t % 6 - 3) / 3))
+    for y, ink in [(518, "#151597"), (704, "#ffff19")]:
+        d.rectangle((x, y - 23, x + 95, y + 23), ink)
+    if 7.4 <= t < 15:
+        d.line((x + 48, 543, x + 48, 680), red, 5)
+    if t < 7:
+        label(im, 229, "Quem passa na frente?", 49, dark)
+        label(im, 943, "Olhe entre os dois blocos.", 41, red)
+    elif t < 10:
+        label(im, 229, "Empate!", 65, dark, "Serif-Bold")
+        label(im, 943, "Eles andam lado a lado.", 41, red)
+    elif t < 13:
+        label(im, 229, "Olhe para a linha.", 53, dark)
+        label(im, 943, "Vou trazer as listras de volta.", 36, red)
+    else:
+        label(im, 229, "Parecem dar passos?", 49, dark)
+        label(im, 932, "O contraste com as listras muda", 33, red)
+        label(im, 981, "a velocidade que você percebe.", 32, dark)
+    return im
+
+
+@lru_cache(None)
+def jewel(gold):
+    size = 96
+    y, x = np.mgrid[-size:size, -size:size] / 4
+    r = np.hypot(x, y)
+    rgb = np.zeros((size * 2, size * 2, 4))
+    rgb[:, :, :3] = np.array([255, 134, 2] if gold else [5, 196, 188])
+    rgb[:, :, :3] *= (0.86 + 0.23 * np.cos(r / 18 * pi) - 0.012 * y)[:, :, None]
+    rgb[:, :, :3] += np.exp(-((x + 5) ** 2 + (y + 6) ** 2) / 25)[:, :, None] * [
+        220,
+        207,
+        181,
+    ]
+    rgb[:, :, :3] += np.exp(-((r - 16) ** 2) / 4)[:, :, None] * [91, 116, 124]
+    rgb[:, :, 3] = 255 * (r < 18.5)
+    return Image.fromarray(np.clip(rgb, 0, 255).astype("uint8")).resize(
+        (48, 48), Image.Resampling.LANCZOS
+    )
+
+
+def wheel(t):
+    im = sky().copy()
+    marker(im, 3, "ÓRBITA", MINT, "#353258")
+    layer = Image.new("RGB", (W, 655))
+    d = ImageDraw.Draw(layer)
+    cx, cy, r = 348, 327, 277
+    for q in range(180):
+        a = q * pi / 90
+        dx, dy = cos(a), sin(a)
+        extra = 16 if q % 15 == 0 else 7 if q % 3 == 0 else 4
+        d.line(
+            (
+                cx + (r + 8) * dx,
+                cy + (r + 8) * dy,
+                cx + (r + 8 + extra) * dx,
+                cy + (r + 8 + extra) * dy,
+            ),
+            "#258483",
+            2,
+        )
+    d.ellipse((cx - r, cy - r, cx + r, cy + r), outline="#52c4b9", width=2)
+    points = []
+    for k in range(16):
+        a = k * pi / 16
+        # Tusi couple. Every point oscillates on a fixed diameter.
+        dist = r * cos(2 * pi * t / 4 - a)
+        dx, dy = cos(a), sin(a)
+        px, py = cx + dist * dx, cy + dist * dy
+        points.append((round(px), round(py)))
+        if 8 <= t < 19 and (k == 0 or (t >= 14 and t >= 14 + k * 0.14)):
+            d.line(
+                (cx - r * dx, cy - r * dy, cx + r * dx, cy + r * dy),
+                "#f99826" if k == 0 else "#187674",
+                4 if k == 0 else 2,
+            )
+        dot(d, px, py, 17, "#f48509" if k == 0 and t >= 4 else "#28c3c8")
+    box = (0, 278, 720, 933)
+    light = im.crop(box)
+    glow(light, layer, 15)
+    im.paste(light, box)
+    for k, (px, py) in reversed(list(enumerate(points))):
+        ball = jewel(k == 0 and t >= 4)
+        im.paste(ball, (px - 24, py + 278 - 24), ball)
+    if t < 4:
+        a, b = "Vê um círculo girando?", "Escolha uma bolinha e siga com os olhos."
+    elif t < 8:
+        a, b = "Agora siga a laranja.", "Que caminho ela faz?"
+    elif t < 11:
+        a, b = "Uma linha reta!", "Ela só vai e volta."
+    elif t < 14:
+        a, b = "E as outras 15?", "Tente acompanhar uma turquesa."
+    elif t < 19:
+        a, b = "Todas em linha reta.", "Cada uma percorre seu próprio diâmetro."
+    else:
+        a, b = "Olhe para o conjunto.", "Seu cérebro agrupa os movimentos."
+    label(im, 232, a, 48)
+    label(im, 975, b, 34, GOLD if 4 <= t < 14 else MINT)
+    if t >= 19:
+        label(im, 1022, "Viu o círculo voltar?", 32)
+    return im
+
+
+def compilation(t):
+    if t < 22:
+        return vanish(t)
+    if t < 40:
+        return race(t - 22)
+    return wheel(t - 40)
+
+
+EPISODIOS["2026-12-20"] = (
+    "Três ilusões | pontos que somem, corrida e movimento de Tusi",
+    compilation,
+    [(0, 22, [15, 18]), (1, 18, [7, 13]), (2, 24, [4, 8, 14, 19])],
+)
