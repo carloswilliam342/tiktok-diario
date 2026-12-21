@@ -1,4 +1,4 @@
-"""Três experiências de percepção para celular. Desenhos e trilhas procedurais."""
+"""Experiências de percepção para celular. Desenhos e trilhas procedurais."""
 
 import random
 import subprocess
@@ -764,4 +764,116 @@ EPISODIOS["2026-12-20"] = (
     "Três ilusões | pontos que somem, corrida e movimento de Tusi",
     compilation,
     [(0, 22, [15, 18]), (1, 18, [7, 13]), (2, 24, [4, 8, 14, 19])],
+)
+
+
+# Perspective and target cells for the checker-shadow demonstration.
+SHADOW_TILES = ((5, 2), (3, 3))
+TARGET_GRAY = 114
+
+
+def shadow_xy(col, row):
+    return (161 + 65 * col - 14 * row, 432 + 7 * col + 49 * row)
+
+
+@lru_cache(None)
+def shadow_board():
+    """Original rendering of Adelson's checker-shadow illusion."""
+    y, x = np.mgrid[:H, :W]
+    falloff = np.exp(-((x - 353) ** 2 + (y - 610) ** 2) / 286000)
+    canvas = np.array([22, 16, 27]) + falloff[..., None] * [45, 25, 25]
+    canvas += np.random.default_rng(37).normal(0, 0.55, (H, W, 1))
+    im = Image.fromarray(np.uint8(np.clip(canvas, 0, 255)))
+    d = ImageDraw.Draw(im)
+    corners = [shadow_xy(c, r) for c, r in ((0, 0), (7, 0), (7, 7), (0, 7))]
+    for i, j, color in ((1, 2, "#4f302e"), (2, 3, "#925439")):
+        a, b = corners[i], corners[j]
+        d.polygon([a, b, (b[0], b[1] + 18), (a[0], a[1] + 18)], color)
+
+    # Invert the affine projection to evaluate the board and its penumbra.
+    col = (49 * (x - 161) + 14 * (y - 432)) / 3283
+    row = (-7 * (x - 161) + 65 * (y - 432)) / 3283
+    board = (col >= 0) & (col < 7) & (row >= 0) & (row < 7)
+    is_light = (np.floor(col) + np.floor(row)) % 2 == 0
+    dist = np.abs((col - 1.28) - 1.04 * (row - 1.36))
+    penumbra = np.clip((1.46 - dist) / 0.33, 0, 1)
+    penumbra *= np.clip((col + row - 2.1) / 0.65, 0, 1)
+    lit = np.where(is_light, 215, TARGET_GRAY)
+    shade = np.where(is_light, TARGET_GRAY, 50)
+    gray = np.rint(lit + (shade - lit) * penumbra).astype(np.uint8)
+    arr = np.array(im)
+    arr[board] = gray[board, None]
+    im = Image.fromarray(arr)
+    d = ImageDraw.Draw(im)
+
+    # Copper cylinder. Its shadow runs diagonally along the checkerboard.
+    cx, cy = shadow_xy(1.28, 1.36)
+    top, radius = cy - 114, 49
+    for dx in range(-radius, radius + 1):
+        curve = max(0, 1 - (dx / radius) ** 2) ** 0.5
+        shine = np.exp(-(((dx + 22) / 18) ** 2))
+        ink = tuple(
+            round(a + b * shine + c * curve)
+            for a, b, c in ((88, 116, 38), (37, 83, 23), (30, 53, 14))
+        )
+        d.line((cx + dx, top + 23 * curve, cx + dx, cy + 23 * curve), ink, 2)
+    d.ellipse(
+        (cx - radius, top - 23, cx + radius, top + 23),
+        fill="#ffc58a",
+        outline="#ffe3b6",
+        width=2,
+    )
+    d.ellipse((cx - 35, top - 15, cx + 35, top + 15), outline="#d69564", width=2)
+    d.line((cx - 42, cy - 2, cx - 42, top + 15), "#e89864", 2)
+    return im
+
+
+def checker_shadow(t):
+    im = shadow_board().copy()
+    d = ImageDraw.Draw(im)
+    paper, copper, muted = "#fff1df", "#ffc081", "#dcc3b9"
+    label(im, 143, "TESTE DE PERCEPÇÃO", 23, copper, "SansMono-Bold")
+    if t < 11:
+        label(im, 223, "Qual quadrado", 54, paper, "Serif-Bold")
+        label(im, 289, "é mais escuro?", 54, copper, "Serif-Bold")
+        label(im, 910, "Compare A e B.", 38, paper)
+        label(im, 964, "Revelação em " + str(ceil(11 - t)) + " s", 26, muted)
+    elif t < 18:
+        label(im, 227, "O mesmo cinza.", 55, copper, "Serif-Bold")
+        label(im, 295, "Acompanhe a faixa.", 34, paper)
+        label(im, 922, "A faixa liga os dois tons", 34, paper)
+        label(im, 966, "sem mudar de cor.", 34, paper)
+    else:
+        label(im, 223, "A sombra muda", 50, paper, "Serif-Bold")
+        label(im, 288, "o que você percebe.", 49, copper, "Serif-Bold")
+        label(im, 913, "Sua visão compensa a sombra", 32, paper)
+        label(im, 955, "e faz B parecer mais claro.", 32, paper)
+        label(im, 1024, "ILUSÃO DA SOMBRA DE ADELSON", 22, muted, "SansMono-Bold")
+    if 11 <= t < 18:
+        d.line(
+            [
+                shadow_xy(5.5, 2.72),
+                shadow_xy(5.5 - 2 * ease(t - 11), 2.72 + ease(t - 11)),
+            ],
+            fill=(TARGET_GRAY,) * 3,
+            width=33,
+        )
+    for letter, (col, row) in zip("AB", SHADOW_TILES):
+        px, py = shadow_xy(col + 0.5, row + 0.28)
+        d.ellipse(
+            (px - 15, py - 15, px + 15, py + 15),
+            fill="#281c21",
+            outline=copper,
+            width=2,
+        )
+        d.text(
+            (px, py - 1), letter, anchor="mm", font=font(18, "Sans-Bold"), fill=paper
+        )
+    return im
+
+
+EPISODIOS["2026-12-21"] = (
+    "Qual quadrado é mais escuro? | ilusão da sombra de Adelson",
+    checker_shadow,
+    [(2, 26, [11, 18])],
 )
