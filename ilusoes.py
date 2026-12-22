@@ -958,15 +958,11 @@ def barber_aperture(t):
     label(im, 965, footer[1], 29, soft)
     if t >= 22:
         label(im, 1046, "ILUSÃO DO POSTE DE BARBEIRO", 22, accent, "SansMono-Bold")
-    d.rounded_rectangle(
-        (145, 1032 if t < 22 else 1091, 551, 1037 if t < 22 else 1096),
-        2,
-        fill="#2e5063",
-    )
     progress_y = 1032 if t < 22 else 1091
-    d.rounded_rectangle(
-        (145, progress_y, 145 + 406 * t / 29, progress_y + 5), 2, fill="#9cebd7"
-    )
+    d.rectangle((145, progress_y, 551, progress_y + 5), fill="#2e5063")
+    progress = round(406 * t / 29)
+    if progress:
+        d.rectangle((145, progress_y, 145 + progress, progress_y + 5), fill=accent)
     return im
 
 
