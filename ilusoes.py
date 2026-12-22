@@ -877,3 +877,101 @@ EPISODIOS["2026-12-21"] = (
     checker_shadow,
     [(2, 26, [11, 18])],
 )
+
+
+@lru_cache(None)
+def aperture_background():
+    """An instrument panel around the aperture, with a static dotted grid."""
+    y, x = np.mgrid[:H, :W]
+    light = np.exp(-((x - 347) ** 2 + (y - 602) ** 2) / 233000)
+    rgb = np.array([12, 23, 37]) + light[..., None] * [15, 33, 43]
+    rgb += np.random.default_rng(122).normal(0, 0.6, (H, W, 1))
+    im = Image.fromarray(np.uint8(np.clip(rgb, 0, 255)))
+    d = ImageDraw.Draw(im)
+    for px in range(32, W, 24):
+        for py in range(353, 889, 24):
+            dot(d, px, py, 0.75, "#40596a")
+    return im
+
+
+def barber_aperture(t):
+    """Move the same diagonal texture rightward behind differently shaped windows."""
+    im = aperture_background().copy()
+    d = ImageDraw.Draw(im)
+    center_x, center_y = 348, 598
+    first_change = ease((t - 7) / 0.85)
+    second_change = ease((t - 14) / 0.85)
+    width = round(124 + 400 * first_change)
+    height = round(458 - 332 * first_change + 154 * second_change)
+    x0, y0 = center_x - width // 2, center_y - height // 2
+    x1, y1 = x0 + width, y0 + height
+    d.rounded_rectangle((x0 - 18, y0 - 12, x1 + 18, y1 + 21), 17, fill="#0d1b2a")
+    d.rounded_rectangle(
+        (x0 - 12, y0 - 12, x1 + 12, y1 + 12),
+        14,
+        fill="#122637",
+        outline="#72b6cd",
+        width=2,
+    )
+
+    # Texture coordinates do not depend on the aperture. The fractional
+    # phase of every point stays constant as it moves horizontally at speed.
+    speed, period = 88, 78
+    y, x = np.ogrid[y0:y1, x0:x1]
+    phase = (x + 0.92 * (y - center_y) - speed * t) % period
+    stripe = np.clip((period / 2 - phase) / 2 + 0.5, 0, 1)
+    stripe *= np.clip(phase / 2 + 0.5, 0, 1)
+    low = np.array([48, 62, 118])
+    high = np.array([143, 225, 207])
+    tex = low + stripe[..., None] * (high - low)
+    im.paste(Image.fromarray(tex.astype(np.uint8)), (x0, y0))
+
+    # A tracer anchored to the moving texture reveals the actual direction.
+    if t >= 15:
+        tracer_x = 48 + ((speed * t + 11) % (8 * period))
+        if x0 + 13 <= tracer_x < x1 - 13:
+            dot(d, tracer_x, center_y, 13, "#183344")
+            dot(d, tracer_x, center_y, 9, "#ffbf71")
+        d.line((center_x - 37, 786, center_x + 35, 786), "#ffbf71", width=4)
+        d.line(
+            [(center_x + 23, 774), (center_x + 37, 786), (center_x + 23, 798)],
+            "#ffbf71",
+            width=4,
+        )
+
+    soft, bright, accent = "#b2cadd", "#eef8fa", "#9cebd7"
+    if t < 7:
+        title = ("Pra onde vão", "as listras?")
+        footer = ("Siga uma listra com o olhar.", "Escolha a direção que você vê.")
+    elif t < 14:
+        title = ("E agora?", "Mudou a direção?")
+        footer = ("Siga as listras de novo.", "Repare na forma da janela.")
+    elif t < 22:
+        title = ("Siga a", "bolinha laranja.")
+        footer = ("Ela vai para a direita.", "As listras também.")
+    else:
+        title = ("A borda muda", "o movimento que você vê.")
+        footer = ("O desenho desliza para a direita", "em todas as janelas.")
+    label(im, 206, title[0], 56, bright)
+    label(im, 270, title[1], 52, accent)
+    label(im, 918, footer[0], 34, bright)
+    label(im, 965, footer[1], 29, soft)
+    if t >= 22:
+        label(im, 1046, "ILUSÃO DO POSTE DE BARBEIRO", 22, accent, "SansMono-Bold")
+    d.rounded_rectangle(
+        (145, 1032 if t < 22 else 1091, 551, 1037 if t < 22 else 1096),
+        2,
+        fill="#2e5063",
+    )
+    progress_y = 1032 if t < 22 else 1091
+    d.rounded_rectangle(
+        (145, progress_y, 145 + 406 * t / 29, progress_y + 5), 2, fill="#9cebd7"
+    )
+    return im
+
+
+EPISODIOS["2026-12-22"] = (
+    "Pra onde vão as listras? | ilusão do poste de barbeiro",
+    barber_aperture,
+    [(1, 29, [7, 14, 22])],
+)
