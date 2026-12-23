@@ -4,6 +4,7 @@ import random
 import subprocess
 import tempfile
 from functools import lru_cache
+from itertools import pairwise
 from math import ceil, cos, pi, sin
 from pathlib import Path
 
@@ -970,4 +971,87 @@ EPISODIOS["2026-12-22"] = (
     "Pra onde vão as listras? | ilusão do poste de barbeiro",
     barber_aperture,
     [(1, 29, [7, 14, 22])],
+)
+
+
+CONTOUR_BG = "#f6ead4"
+CONTOUR_INK = "#202945"
+CONTOUR_ACCENT = "#9a402f"
+CONTOUR_VERTICES = ((348, 428), (166, 743), (530, 743))
+CONTOUR_RADIUS = 84
+
+
+@lru_cache(None)
+def contour_backdrop():
+    im = Image.new("RGB", (W, H), "#e9d9bf")
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((52, 341, 644, 865), 25, fill="#cfb99e")
+    d.rounded_rectangle((52, 333, 644, 854), 25, fill=CONTOUR_BG)
+    d.line((189, 170, 507, 170), "#ad8765", 1)
+    d.line((189, 1035, 507, 1035), "#ad8765", 1)
+    return im
+
+
+@lru_cache(maxsize=96)
+def contour_cutout(angle):
+    """Draw an inducer at double resolution to smooth the rotating edge."""
+    radius = CONTOUR_RADIUS * 2
+    side = 2 * radius + 8
+    box = (4, 4, side - 5, side - 5)
+    im = Image.new("RGB", (side, side), CONTOUR_BG)
+    d = ImageDraw.Draw(im)
+    d.pieslice(box, start=angle + 30, end=angle + 330, fill=CONTOUR_INK)
+    return im.resize((side // 2, side // 2), Image.Resampling.LANCZOS)
+
+
+def illusory_triangle(t):
+    im = contour_backdrop().copy()
+    offset = 97 * (ease((t - 6) / 2) - ease((t - 11) / 2))
+    for (x, y), direction in zip(CONTOUR_VERTICES, (90, -30, 210)):
+        inducer = contour_cutout(round(direction + offset))
+        im.paste(inducer, (x - inducer.width // 2, y - inducer.height // 2))
+
+    if t < 6:
+        title = ("Vê um triângulo", "entre os recortes?")
+        detail = ("Siga uma borda com o olhar.", "Repare no espaço entre os círculos.")
+    elif t < 11:
+        title = ("E agora?", "As bordas sumiram?")
+        detail = (
+            "Continue olhando para o centro.",
+            "Veja o que acontece quando giram.",
+        )
+    elif t < 16:
+        title = ("O triângulo", "voltou?")
+        detail = (
+            "Tente seguir a borda de novo.",
+            "Observe o trecho entre dois círculos.",
+        )
+    elif t < 21:
+        title = ("Aqui está a borda", "que você imaginou.")
+        detail = ("Agora eu desenho o contorno.", "Compare com o que você viu antes.")
+        d = ImageDraw.Draw(im)
+        vertices = (*CONTOUR_VERTICES, CONTOUR_VERTICES[0])
+        for i, (start, end) in enumerate(pairwise(vertices)):
+            fraction = ease((t - 16 - 0.45 * i) / 0.85)
+            if fraction:
+                tip = tuple(a + (b - a) * fraction for a, b in zip(start, end))
+                d.line([start, tip], fill=CONTOUR_ACCENT, width=5)
+    else:
+        title = ("Seu cérebro", "completa as bordas.")
+        detail = ("Os recortes sugerem a forma.", "O contorno é uma ilusão.")
+
+    label(im, 131, "PERCEPÇÃO VISUAL", 23, CONTOUR_ACCENT, "SansMono-Bold")
+    label(im, 219, title[0], 53, CONTOUR_INK, "Serif-Bold")
+    label(im, 279, title[1], 51, CONTOUR_INK, "Serif-Bold")
+    label(im, 919, detail[0], 33, CONTOUR_INK)
+    label(im, 963, detail[1], 27, CONTOUR_ACCENT)
+    if t >= 21:
+        label(im, 1080, "TRIÂNGULO DE KANIZSA", 22, CONTOUR_INK, "SansMono-Bold")
+    return im
+
+
+EPISODIOS["2026-12-23"] = (
+    "Vê um triângulo entre os recortes? | contornos ilusórios de Kanizsa",
+    illusory_triangle,
+    [(2, 27, [6, 11, 16, 21])],
 )
