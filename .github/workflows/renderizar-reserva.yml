@@ -1,0 +1,57 @@
+name: Preparar reserva de três desafios
+on:
+  push:
+    branches: [main]
+    paths:
+      - ilusoes.py
+      - trilha_dinamica.py
+      - .github/workflows/renderizar-reserva.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tiktok-diario-gerar-video
+  cancel-in-progress: false
+
+jobs:
+  reserva:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar ferramentas
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg fonts-dejavu-core python3-pil python3-numpy
+      - name: Preparar datas disponíveis
+        shell: bash
+        run: |
+          set -euo pipefail
+          for offset in 0 1 2; do
+            day="$(TZ=America/Sao_Paulo date -d "+$offset days" +%F)"
+            tag="video-$day"
+            if gh release view "$tag" --json assets --jq '.assets[] | select(.name=="video-30fps.mp4" and .size>0) | .name' 2>/dev/null | grep -Fxq 'video-30fps.mp4'; then
+              echo "$day: MP4 já disponível, preservado."
+              continue
+            fi
+            if ! /usr/bin/python3 -c 'from ilusoes import EPISODIOS; import sys; sys.exit(0 if sys.argv[1] in EPISODIOS else 1)' "$day"; then
+              echo "::notice::$day ainda não tem edição no registro; não será substituída por outro vídeo."
+              continue
+            fi
+            /usr/bin/python3 gerar_video.py "$day" video-30fps.mp4
+            test "$(ffprobe -v error -select_streams v:0 -show_entries stream=avg_frame_rate -of csv=p=0 video-30fps.mp4)" = "30/1"
+            test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 video-30fps.mp4)" = "720,1280"
+            test "$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 video-30fps.mp4)" = "aac"
+            if gh release view "$tag" >/dev/null 2>&1; then
+              gh release upload "$tag" video-30fps.mp4
+            else
+              gh release create "$tag" video-30fps.mp4 --target "$GITHUB_SHA" --title "Desafio visual · $day" --notes "Edição original de reserva de $day."
+            fi
+            rm video-30fps.mp4
+            echo "$day: MP4 validado e disponibilizado. Publicação não realizada por este workflow."
+          done
