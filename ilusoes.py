@@ -1055,3 +1055,124 @@ EPISODIOS["2026-12-23"] = (
     illusory_triangle,
     [(2, 27, [6, 11, 16, 21])],
 )
+
+
+# Edições de reserva: arte e implementação próprias, guiadas pelo formato
+# interativo de vídeos recentes sobre percepção e movimentos ambíguos.
+def reserve_card(bg, panel, accent, title, sub, t, duration):
+    im = Image.new("RGB", (W, H), bg)
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((39, 331, 656, 875), 24, fill=panel)
+    d.line((64, 319, 630, 319), accent, 3)
+    label(im, 195, title[0], 61)
+    label(im, 266, title[1], 62, accent)
+    label(im, 926, sub[0], 35)
+    label(im, 977, sub[1], 29, accent)
+    d.rectangle((104, 1046, 592, 1051), fill="#3b4655")
+    length = int(488 * min(1, t / duration))
+    if length > 0:
+        d.rectangle((104, 1046, 104 + length, 1051), fill=accent)
+    return im
+
+
+def reserve_vase(t):
+    # A fronte é uma única silhueta simétrica própria. O interior é o vaso;
+    # o exterior são dois perfis. Nenhuma imagem externa.
+    bg, paper, ink, accent = "#171d31", "#f6e6c0", "#202a47", "#f4b85d"
+    if t < 6:
+        title, sub = ("Vaso ou", "dois rostos?"), ("O que você viu primeiro?", "Tente enxergar a outra figura.")
+    elif t < 12:
+        title, sub = ("Foque agora", "nas bordas."), ("Repare no nariz e na boca.", "Você consegue alternar?")
+    elif t < 18:
+        title, sub = ("Os dois estão", "no mesmo desenho."), ("A linha separa rosto e vaso.", "A figura e o fundo se alternam.")
+    else:
+        title, sub = ("Qual apareceu", "primeiro para você?"), ("VASO DE RUBIN", "Seu cérebro decide o que é figura.")
+    im = reserve_card(bg, paper, accent, title, sub, t, 22)
+    d = ImageDraw.Draw(im)
+    # Perfil voltado ao centro: testa, nariz, boca, queixo, pescoço.
+    left = [(227,358),(225,398),(242,438),(245,465),(266,483),
+            (294,507),(266,522),(257,537),(270,550),(258,565),
+            (271,581),(259,609),(242,633),(221,663),(220,701),
+            (253,745),(296,801),(296,838)]
+    right = [(696-x,y) for x,y in reversed(left)]
+    points = left + right
+    d.polygon(points, fill=ink)
+    if 12 <= t < 18:
+        d.line(left, fill="#b76525", width=5, joint="curve")
+        d.line([(696-x,y) for x,y in left], fill="#b76525", width=5, joint="curve")
+    if 6 <= t < 12:
+        for x,y in [(278,510),(418,510)]:
+            d.ellipse((x-7,y-7,x+7,y+7),fill="#b76525")
+    return im
+
+
+def reserve_cube(t):
+    # Projeção ortográfica sem oclusão: arestas idênticas, profundidade ambígua.
+    bg, panel, accent = "#101f32", "#142f44", "#72f0d1"
+    if t < 6:
+        title, sub = ("Qual lado está", "mais perto?"), ("Olhe para o cubo girando.", "Tente inverter sua profundidade.")
+    elif t < 12:
+        title, sub = ("Faça o cubo", "inverter sozinho."), ("Mude a atenção para outro vértice.", "Não precisa piscar sem parar.")
+    elif t < 18:
+        title, sub = ("O destaque muda", "sua percepção."), ("Agora uma face ganha uma pista.", "Antes, ambas eram possíveis.")
+    else:
+        title, sub = ("Seu cérebro", "escolhe a frente."), ("A projeção não indica a profundidade.", "CUBO AMBÍGUO")
+    im = reserve_card(bg, panel, accent, title, sub, t, 22)
+    d = ImageDraw.Draw(im)
+    angle = t * .62 + .58
+    points = []
+    for zi in (-1,1):
+        for yi in (-1,1):
+            for xi in (-1,1):
+                x = xi*cos(angle)+zi*sin(angle)
+                z = -xi*sin(angle)+zi*cos(angle)
+                y = yi*cos(.42)-z*sin(.42)
+                points.append((348+x*150,600+y*150))
+    edges=[(i,j) for i in range(8) for j in range(i+1,8) if (i^j) in (1,2,4)]
+    if 12 <= t < 18:
+        face = [0,1,3,2] if t < 15 else [4,5,7,6]
+        d.polygon([points[i] for i in face],fill="#265f72")
+    for i,j in edges:
+        d.line((points[i], points[j]), fill="#89e1e2", width=5)
+    for x,y in points:
+        dot(d,x,y,6,"#ecfeff")
+    if 6 <= t < 12:
+        x,y = points[0] if t<9 else points[7]
+        dot(d,x,y,10,"#ffc878")
+    return im
+
+
+def reserve_quartet(t):
+    # Dois pares diagonais alternam em baixa frequência, sem flash de tela.
+    # A separação espacial favorece um dos dois movimentos aparentes.
+    bg, panel, accent = "#28192d", "#36263b", "#ffbb84"
+    if t < 6:
+        title, sub = ("Sobe e desce", "ou vai de lado?"), ("Acompanhe os pontos.", "Qual movimento seu cérebro vê?")
+    elif t < 12:
+        title, sub = ("E se eu mudar", "a distância?"), ("Observe a direção de novo.", "Tente ver o outro movimento.")
+    elif t < 18:
+        title, sub = ("Nunca houve", "trajeto desenhado."), ("Só dois pares em posições fixas.", "Seu cérebro cria a ligação.")
+    else:
+        title, sub = ("Viu a mudança", "de direção?"), ("MOVIMENTO APARENTE", "Volte e compare as duas distâncias.")
+    im = reserve_card(bg, panel, accent, title, sub, t, 22)
+    d = ImageDraw.Draw(im)
+    change = ease((t-6)/1.7)
+    dx = 188 - 109*change
+    dy = 79 + 109*change
+    pts = [(348-dx,601-dy),(348+dx,601-dy),(348-dx,601+dy),(348+dx,601+dy)]
+    phase = int(t/.50)%2
+    active = (0,3) if phase==0 else (1,2)
+    for i,(x,y) in enumerate(pts):
+        d.ellipse((x-32,y-32,x+32,y+32),fill="#ffd49c" if i in active else "#46374a")
+        if t >= 12:
+            d.ellipse((x-37,y-37,x+37,y+37),outline="#b88c99",width=2)
+    if 12 <= t < 18:
+        label(im, 848, "Apenas posições alternadas", 25, "#f7ba9a")
+    return im
+
+
+EPISODIOS.update({
+    "2026-12-25": ("Qual lado está mais perto? | cubo ambíguo", reserve_cube, [(1,22,[6,12,18])]),
+    "2026-12-26": ("Vaso ou dois rostos? | figura e fundo", reserve_vase, [(2,22,[6,12,18])]),
+    "2026-12-27": ("Sobe e desce ou vai de lado? | movimento aparente", reserve_quartet, [(0,22,[6,12,18])]),
+})
