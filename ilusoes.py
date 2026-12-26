@@ -1080,29 +1080,57 @@ def reserve_vase(t):
     # o exterior são dois perfis. Nenhuma imagem externa.
     bg, paper, ink, accent = "#171d31", "#f6e6c0", "#202a47", "#f4b85d"
     if t < 6:
-        title, sub = ("Vaso ou", "dois rostos?"), ("O que você viu primeiro?", "Tente enxergar a outra figura.")
+        title, sub = (
+            ("Vaso ou", "dois rostos?"),
+            ("O que você viu primeiro?", "Tente enxergar a outra figura."),
+        )
     elif t < 12:
-        title, sub = ("Foque agora", "nas bordas."), ("Repare no nariz e na boca.", "Você consegue alternar?")
+        title, sub = (
+            ("Foque agora", "nas bordas."),
+            ("Repare no nariz e na boca.", "Você consegue alternar?"),
+        )
     elif t < 18:
-        title, sub = ("Os dois estão", "no mesmo desenho."), ("A linha separa rosto e vaso.", "A figura e o fundo se alternam.")
+        title, sub = (
+            ("Os dois estão", "no mesmo desenho."),
+            ("A linha separa rosto e vaso.", "A figura e o fundo se alternam."),
+        )
     else:
-        title, sub = ("Qual apareceu", "primeiro para você?"), ("VASO DE RUBIN", "Seu cérebro decide o que é figura.")
+        title, sub = (
+            ("Qual apareceu", "primeiro para você?"),
+            ("VASO DE RUBIN", "Seu cérebro decide o que é figura."),
+        )
     im = reserve_card(bg, paper, accent, title, sub, t, 22)
     d = ImageDraw.Draw(im)
     # Perfil voltado ao centro: testa, nariz, boca, queixo, pescoço.
-    left = [(227,358),(225,398),(242,438),(245,465),(266,483),
-            (294,507),(266,522),(257,537),(270,550),(258,565),
-            (271,581),(259,609),(242,633),(221,663),(220,701),
-            (253,745),(296,801),(296,838)]
-    right = [(696-x,y) for x,y in reversed(left)]
+    left = [
+        (227, 358),
+        (225, 398),
+        (242, 438),
+        (245, 465),
+        (266, 483),
+        (294, 507),
+        (266, 522),
+        (257, 537),
+        (270, 550),
+        (258, 565),
+        (271, 581),
+        (259, 609),
+        (242, 633),
+        (221, 663),
+        (220, 701),
+        (253, 745),
+        (296, 801),
+        (296, 838),
+    ]
+    right = [(696 - x, y) for x, y in reversed(left)]
     points = left + right
     d.polygon(points, fill=ink)
     if 12 <= t < 18:
         d.line(left, fill="#b76525", width=5, joint="curve")
-        d.line([(696-x,y) for x,y in left], fill="#b76525", width=5, joint="curve")
+        d.line([(696 - x, y) for x, y in left], fill="#b76525", width=5, joint="curve")
     if 6 <= t < 12:
-        for x,y in [(278,510),(418,510)]:
-            d.ellipse((x-7,y-7,x+7,y+7),fill="#b76525")
+        for x, y in [(278, 510), (418, 510)]:
+            d.ellipse((x - 7, y - 7, x + 7, y + 7), fill="#b76525")
     return im
 
 
@@ -1110,35 +1138,47 @@ def reserve_cube(t):
     # Projeção ortográfica sem oclusão: arestas idênticas, profundidade ambígua.
     bg, panel, accent = "#101f32", "#142f44", "#72f0d1"
     if t < 6:
-        title, sub = ("Qual lado está", "mais perto?"), ("Olhe para o cubo girando.", "Tente inverter sua profundidade.")
+        title, sub = (
+            ("Qual lado está", "mais perto?"),
+            ("Olhe para o cubo girando.", "Tente inverter sua profundidade."),
+        )
     elif t < 12:
-        title, sub = ("Faça o cubo", "inverter sozinho."), ("Mude a atenção para outro vértice.", "Não precisa piscar sem parar.")
+        title, sub = (
+            ("Faça o cubo", "inverter sozinho."),
+            ("Mude a atenção para outro vértice.", "Não precisa piscar sem parar."),
+        )
     elif t < 18:
-        title, sub = ("O destaque muda", "sua percepção."), ("Agora uma face ganha uma pista.", "Antes, ambas eram possíveis.")
+        title, sub = (
+            ("O destaque muda", "sua percepção."),
+            ("Agora uma face ganha uma pista.", "Antes, ambas eram possíveis."),
+        )
     else:
-        title, sub = ("Seu cérebro", "escolhe a frente."), ("A projeção não indica a profundidade.", "CUBO AMBÍGUO")
+        title, sub = (
+            ("Seu cérebro", "escolhe a frente."),
+            ("A projeção não indica a profundidade.", "CUBO AMBÍGUO"),
+        )
     im = reserve_card(bg, panel, accent, title, sub, t, 22)
     d = ImageDraw.Draw(im)
-    angle = t * .62 + .58
+    angle = t * 0.62 + 0.58
     points = []
-    for zi in (-1,1):
-        for yi in (-1,1):
-            for xi in (-1,1):
-                x = xi*cos(angle)+zi*sin(angle)
-                z = -xi*sin(angle)+zi*cos(angle)
-                y = yi*cos(.42)-z*sin(.42)
-                points.append((348+x*150,600+y*150))
-    edges=[(i,j) for i in range(8) for j in range(i+1,8) if (i^j) in (1,2,4)]
+    for zi in (-1, 1):
+        for yi in (-1, 1):
+            for xi in (-1, 1):
+                x = xi * cos(angle) + zi * sin(angle)
+                z = -xi * sin(angle) + zi * cos(angle)
+                y = yi * cos(0.42) - z * sin(0.42)
+                points.append((348 + x * 150, 600 + y * 150))
+    edges = [(i, j) for i in range(8) for j in range(i + 1, 8) if (i ^ j) in (1, 2, 4)]
     if 12 <= t < 18:
-        face = [0,1,3,2] if t < 15 else [4,5,7,6]
-        d.polygon([points[i] for i in face],fill="#265f72")
-    for i,j in edges:
+        face = [0, 1, 3, 2] if t < 15 else [4, 5, 7, 6]
+        d.polygon([points[i] for i in face], fill="#265f72")
+    for i, j in edges:
         d.line((points[i], points[j]), fill="#89e1e2", width=5)
-    for x,y in points:
-        dot(d,x,y,6,"#ecfeff")
+    for x, y in points:
+        dot(d, x, y, 6, "#ecfeff")
     if 6 <= t < 12:
-        x,y = points[0] if t<9 else points[7]
-        dot(d,x,y,10,"#ffc878")
+        x, y = points[0] if t < 9 else points[7]
+        dot(d, x, y, 10, "#ffc878")
     return im
 
 
@@ -1147,32 +1187,177 @@ def reserve_quartet(t):
     # A separação espacial favorece um dos dois movimentos aparentes.
     bg, panel, accent = "#28192d", "#36263b", "#ffbb84"
     if t < 6:
-        title, sub = ("Sobe e desce", "ou vai de lado?"), ("Acompanhe os pontos.", "Qual movimento seu cérebro vê?")
+        title, sub = (
+            ("Sobe e desce", "ou vai de lado?"),
+            ("Acompanhe os pontos.", "Qual movimento seu cérebro vê?"),
+        )
     elif t < 12:
-        title, sub = ("E se eu mudar", "a distância?"), ("Observe a direção de novo.", "Tente ver o outro movimento.")
+        title, sub = (
+            ("E se eu mudar", "a distância?"),
+            ("Observe a direção de novo.", "Tente ver o outro movimento."),
+        )
     elif t < 18:
-        title, sub = ("Nunca houve", "trajeto desenhado."), ("Só dois pares em posições fixas.", "Seu cérebro cria a ligação.")
+        title, sub = (
+            ("Nunca houve", "trajeto desenhado."),
+            ("Só dois pares em posições fixas.", "Seu cérebro cria a ligação."),
+        )
     else:
-        title, sub = ("Viu a mudança", "de direção?"), ("MOVIMENTO APARENTE", "Volte e compare as duas distâncias.")
+        title, sub = (
+            ("Viu a mudança", "de direção?"),
+            ("MOVIMENTO APARENTE", "Volte e compare as duas distâncias."),
+        )
     im = reserve_card(bg, panel, accent, title, sub, t, 22)
     d = ImageDraw.Draw(im)
-    change = ease((t-6)/1.7)
-    dx = 188 - 109*change
-    dy = 79 + 109*change
-    pts = [(348-dx,601-dy),(348+dx,601-dy),(348-dx,601+dy),(348+dx,601+dy)]
-    phase = int(t/.50)%2
-    active = (0,3) if phase==0 else (1,2)
-    for i,(x,y) in enumerate(pts):
-        d.ellipse((x-32,y-32,x+32,y+32),fill="#ffd49c" if i in active else "#46374a")
+    change = ease((t - 6) / 1.7)
+    dx = 188 - 109 * change
+    dy = 79 + 109 * change
+    pts = [
+        (348 - dx, 601 - dy),
+        (348 + dx, 601 - dy),
+        (348 - dx, 601 + dy),
+        (348 + dx, 601 + dy),
+    ]
+    phase = int(t / 0.50) % 2
+    active = (0, 3) if phase == 0 else (1, 2)
+    for i, (x, y) in enumerate(pts):
+        d.ellipse(
+            (x - 32, y - 32, x + 32, y + 32),
+            fill="#ffd49c" if i in active else "#46374a",
+        )
         if t >= 12:
-            d.ellipse((x-37,y-37,x+37,y+37),outline="#b88c99",width=2)
+            d.ellipse((x - 37, y - 37, x + 37, y + 37), outline="#b88c99", width=2)
     if 12 <= t < 18:
         label(im, 848, "Apenas posições alternadas", 25, "#f7ba9a")
     return im
 
 
-EPISODIOS.update({
-    "2026-12-25": ("Qual lado está mais perto? | cubo ambíguo", reserve_cube, [(1,22,[6,12,18])]),
-    "2026-12-26": ("Vaso ou dois rostos? | figura e fundo", reserve_vase, [(2,22,[6,12,18])]),
-    "2026-12-27": ("Sobe e desce ou vai de lado? | movimento aparente", reserve_quartet, [(0,22,[6,12,18])]),
-})
+EPISODIOS.update(
+    {
+        "2026-12-25": (
+            "Qual lado está mais perto? | cubo ambíguo",
+            reserve_cube,
+            [(1, 22, [6, 12, 18])],
+        ),
+        "2026-12-26": (
+            "Vaso ou dois rostos? | figura e fundo",
+            reserve_vase,
+            [(2, 22, [6, 12, 18])],
+        ),
+        "2026-12-27": (
+            "Sobe e desce ou vai de lado? | movimento aparente",
+            reserve_quartet,
+            [(0, 22, [6, 12, 18])],
+        ),
+    }
+)
+
+
+CAST_FLOOR_Y = 470
+CAST_CENTER = (348, 563)
+CAST_RADIUS = 91
+
+
+@lru_cache(None)
+def cast_shadow_scene():
+    """A fixed perspective grid gives the shadow a visible floor plane."""
+    y, x = np.mgrid[:H, :W]
+    halo = np.exp(-((x - 342) ** 2 + (y - 585) ** 2) / 185000)
+    colors = np.array([32, 19, 36]) + halo[..., None] * [52, 26, 31]
+    floor = np.clip((y - CAST_FLOOR_Y) / 390, 0, 1)
+    floor_colors = np.array([106, 58, 72]) + floor[..., None] * [85, 56, 34]
+    colors = np.where((y >= CAST_FLOOR_Y)[..., None], floor_colors, colors)
+    # Fade the plane into the dark footer so the effect and text stay separate.
+    fade = np.clip((y - 835) / 160, 0, 1)
+    colors = colors + fade[..., None] * (np.array([32, 19, 36]) - colors)
+    colors += np.random.default_rng(302).normal(0, 0.6, (H, W, 1))
+    im = Image.fromarray(np.uint8(np.clip(colors, 0, 255)))
+    guide = Image.new("RGBA", im.size)
+    d = ImageDraw.Draw(guide)
+    for target_x in range(-1300, 2000, 175):
+        d.line(((348, CAST_FLOOR_Y), (target_x, 914)), fill="#fbd6ad32", width=2)
+    for py in (477, 492, 516, 550, 601, 675, 777, 913):
+        d.line((0, py, W, py), fill="#fbd6ad34", width=2)
+    return Image.alpha_composite(im.convert("RGBA"), guide).convert("RGB")
+
+
+@lru_cache(None)
+def cast_sphere():
+    """Shade a sphere in screen coordinates with a fixed upper-left light."""
+    radius = CAST_RADIUS
+    y, x = np.mgrid[-radius : radius + 1, -radius : radius + 1] / radius
+    z = np.sqrt(np.maximum(0, 1 - x * x - y * y))
+    light = np.clip(-0.48 * x - 0.51 * y + 0.71 * z, 0, 1)
+    shine = np.exp(-((x + 0.34) ** 2 + (y + 0.41) ** 2) / 0.045)
+    rgb = (
+        np.array([12, 43, 53])
+        + light[..., None] * [53, 160, 134]
+        + shine[..., None] * [155, 55, 61]
+    )
+    alpha = np.clip((1 - np.hypot(x, y)) * radius, 0, 1) * 255
+    return Image.fromarray(np.uint8(np.dstack((np.clip(rgb, 0, 255), alpha))))
+
+
+def moving_cast_shadow(t):
+    im = cast_shadow_scene().copy()
+    cx, cy = CAST_CENTER
+    # Move the oval while the sphere's position and lighting remain fixed.
+    lift = (1 - cos(2 * pi * t / 4.7 + 0.36)) / 2
+    shadow_center_x, shadow_center_y = 353 + lift * 66, 659 + lift * 144
+    shadow_width, shadow_height = 80 + 18 * lift, 18 + 9 * lift
+    shadow_box = (int(shadow_center_x - 126), int(shadow_center_y - 53))
+    shadow_mask = Image.new("L", (253, 107))
+    mask_draw = ImageDraw.Draw(shadow_mask)
+    mask_draw.ellipse(
+        (
+            126 - shadow_width,
+            53 - shadow_height,
+            126 + shadow_width,
+            53 + shadow_height,
+        ),
+        fill=151 - round(42 * lift),
+    )
+    im.paste(
+        "#281427",
+        shadow_box,
+        shadow_mask.filter(ImageFilter.GaussianBlur(5 + 7 * lift)),
+    )
+    ball = cast_sphere()
+    im.paste(ball, (cx - CAST_RADIUS, cy - CAST_RADIUS), ball)
+
+    cream, amber, mint = "#fff3db", "#ffc88d", "#a1f5d8"
+    d = ImageDraw.Draw(im)
+    if t < 9:
+        title = ("A bola sobe", "ou fica parada?")
+        footer = ("Siga a bola com o olhar.", "Repare no que acontece com a altura.")
+    elif t < 17:
+        title = ("Compare o centro", "com a marca.")
+        footer = (
+            "A bola fica na mesma altura da tela.",
+            "Agora acompanhe só a sombra.",
+        )
+        for x0 in [62, 505]:
+            for x in range(x0, x0 + 117, 15):
+                d.line((x, cy, x + 8, cy), fill=mint, width=2)
+        dot(d, cx, cy, 7, "#102d39")
+        dot(d, cx, cy, 4, mint)
+        d.text((627, cy), "•", font=font(25, "Sans-Bold"), fill=mint, anchor="mm")
+    else:
+        title = ("A sombra sugere", "outra altura.")
+        footer = (
+            "Seu cérebro usa a distância da sombra",
+            "para estimar a altura da bola.",
+        )
+    label(im, 204, title[0], 56, cream, "Serif-Bold")
+    label(im, 270, title[1], 54, amber, "Serif-Bold")
+    label(im, 932, footer[0], 35, cream)
+    label(im, 979, footer[1], 28, amber)
+    if t >= 17:
+        label(im, 1055, "MOVIMENTO APARENTE EM PROFUNDIDADE", 21, mint, "SansMono-Bold")
+    return im
+
+
+EPISODIOS["2026-12-28"] = (
+    "A bola sobe ou fica parada? | movimento em profundidade pela sombra",
+    moving_cast_shadow,
+    [(2, 24, [9, 17])],
+)
