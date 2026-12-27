@@ -1361,3 +1361,107 @@ EPISODIOS["2026-12-28"] = (
     moving_cast_shadow,
     [(2, 24, [9, 17])],
 )
+
+
+MUNKER_FISH = "#d5b581"
+MUNKER_BOX = (59, 419, 637, 771)
+
+
+@lru_cache(None)
+def fish_tank_backdrop():
+    y, x = np.mgrid[:H, :W]
+    glow_amount = np.exp(-((x - 347) ** 2 + (y - 587) ** 2) / 220000)
+    rgb = np.array([10, 16, 30]) + glow_amount[..., None] * [20, 39, 57]
+    rgb += np.random.default_rng(442).normal(0, 0.65, (H, W, 1))
+    im = Image.fromarray(np.uint8(np.clip(rgb, 0, 255)))
+    d = ImageDraw.Draw(im)
+    for px in range(19, W, 22):
+        for py in range(25, H, 22):
+            if not (61 < px < 637 and 120 < py < 1100):
+                dot(d, px, py, 0.6, "#3c5771")
+    d.rounded_rectangle(
+        (45, 403, 650, 789), 21, fill="#0e172c", outline="#68b8be", width=2
+    )
+    return im
+
+
+@lru_cache(None)
+def separated_fish(swap=False, neutral=False):
+    """Use one fill for both silhouettes and vary the stripes drawn on top."""
+    x0, y0, x1, y1 = MUNKER_BOX
+    panel = Image.new("RGB", (x1 - x0, y1 - y0), "#212941")
+    draw = ImageDraw.Draw(panel)
+    colors = ("#ee78e1", "#4de3de")
+    stripe_height = 8
+    if not neutral:
+        for y in range(0, panel.height, stripe_height):
+            ink = colors[(y // stripe_height) % 2]
+            draw.rectangle((0, y, panel.width - 1, y + stripe_height - 1), fill=ink)
+    for j, left in enumerate((29, 320)):
+        cy = 178
+        draw.polygon(
+            [(left + 57, cy), (left, cy - 57), (left + 10, cy), (left, cy + 57)],
+            fill=MUNKER_FISH,
+        )
+        draw.polygon(
+            [(left + 91, cy - 45), (left + 137, cy - 95), (left + 155, cy - 41)],
+            fill=MUNKER_FISH,
+        )
+        draw.ellipse((left + 29, cy - 67, left + 224, cy + 67), fill=MUNKER_FISH)
+        if not neutral:
+            # Foreground strips alternate between the two identical fish.
+            phase = (j + int(swap)) % 2
+            for y in range(phase * stripe_height, panel.height, 2 * stripe_height):
+                draw.rectangle(
+                    (left, y, left + 224, y + stripe_height - 1), fill=colors[phase]
+                )
+        dot(draw, left + 181, cy - 9, 7, "#212941")
+        dot(draw, left + 183, cy - 11, 2, "#fff2e3")
+    return panel
+
+
+def munker_fish(t):
+    im = fish_tank_backdrop().copy()
+    d = ImageDraw.Draw(im)
+    if t < 9:
+        panel = separated_fish()
+    elif t < 14:
+        panel = Image.blend(separated_fish(), separated_fish(neutral=True), ease(t - 9))
+    else:
+        panel = Image.blend(
+            separated_fish(neutral=True), separated_fish(swap=True), ease(t - 14)
+        )
+    im.paste(panel, MUNKER_BOX[:2])
+
+    ink, soft, accent = "#f3faf9", "#c7d7e3", "#80e6dc"
+    for idx, x in enumerate((204, 495)):
+        d.rounded_rectangle(
+            (x - 23, 806, x + 23, 846), 7, fill="#212941", outline="#6881a0"
+        )
+        label(im, 827, "AB"[idx], 25, ink, "SansMono-Bold", x=x)
+    if t < 9:
+        title = ("Os peixes têm", "a mesma cor?")
+        footer = ("Compare o corpo de A e B.", "Depois, veja o que muda.")
+    elif t < 14:
+        title = ("Agora olhe", "sem as faixas.")
+        footer = ("Os dois têm o mesmo tom.", "Observe quando as faixas voltarem.")
+    elif t < 20:
+        title = ("A cor parece", "ter trocado de lado?")
+        footer = ("Compare os peixes de novo.", "Só as faixas mudaram de lugar.")
+    else:
+        title = ("As faixas mudam", "a cor que você vê.")
+        footer = ("As cores ao redor influenciam", "como você vê cada peixe.")
+    label(im, 213, title[0], 57, ink)
+    label(im, 280, title[1], 52, accent)
+    label(im, 923, footer[0], 35, ink)
+    label(im, 970, footer[1], 29, soft)
+    if t >= 20:
+        label(im, 1051, "ILUSÃO DE MUNKER", 22, accent, "SansMono-Bold")
+    return im
+
+
+EPISODIOS["2026-12-29"] = (
+    "Os peixes têm a mesma cor? | ilusão de Munker",
+    munker_fish,
+    [(0, 25, [9, 14, 20])],
+)
