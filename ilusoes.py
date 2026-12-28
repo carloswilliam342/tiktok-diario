@@ -1465,3 +1465,153 @@ EPISODIOS["2026-12-29"] = (
     munker_fish,
     [(0, 25, [9, 14, 20])],
 )
+
+
+AMES_FAR = (-1.64, 6.2)
+AMES_NEAR = (0.96, 3.0)
+AMES_FOCAL = 600
+
+
+def ames_position(progress):
+    """Move at constant physical height along the slanted back wall."""
+    far_x, far_depth = AMES_FAR
+    near_x, near_depth = AMES_NEAR
+    world_x = far_x + (near_x - far_x) * progress
+    depth = far_depth + (near_depth - far_depth) * progress
+    projected_x = 348 + AMES_FOCAL * world_x / depth
+    projected_height = AMES_FOCAL * 1.08 / depth
+    return projected_x, projected_height
+
+
+@lru_cache(None)
+def ames_scenery():
+    im = Image.new("RGB", (W, H), "#efe7d7")
+    d = ImageDraw.Draw(im)
+    dots = "#d8cbb4"
+    for x in range(19, W, 25):
+        for y in range(24, H, 25):
+            if not (45 < x < 650 and 110 < y < 1110):
+                dot(d, x, y, 0.9, dots)
+    d.rounded_rectangle((38, 357, 661, 869), 29, fill="#c0ae95")
+    d.rounded_rectangle((38, 346, 661, 853), 29, fill="#3a394b")
+    # This rectangle is the camera projection of the slanted back wall.
+    d.polygon([(61, 369), (638, 369), (574, 450), (120, 450)], fill="#d0e6da")
+    d.polygon([(61, 369), (120, 450), (120, 743), (61, 831)], fill="#55796e")
+    d.polygon([(638, 369), (574, 450), (574, 743), (638, 831)], fill="#9cb39c")
+    d.polygon([(61, 831), (120, 743), (574, 743), (638, 831)], fill="#dfb78f")
+    d.rectangle((120, 450, 574, 743), fill="#a6cebf")
+    for i in range(1, 8):
+        d.line((120 + 454 * i / 8, 744, 61 + 577 * i / 8, 830), "#b18766", 2)
+    for r in (0.23, 0.55):
+        y = 744 + 87 * r
+        d.line((120 - 59 * r, y, 574 + 64 * r, y), "#b18766", 2)
+    d.line((120, 737, 574, 737), "#56796e", 4)
+    for x in (202, 494):
+        d.rounded_rectangle((x - 54, 477, x + 54, 584), 10, fill="#547b75")
+        d.rounded_rectangle((x - 47, 484, x + 47, 577), 6, fill="#264e54")
+        d.ellipse((x - 20, 503, x + 18, 541), fill="#f3ca80")
+        d.polygon(
+            [
+                (x - 45, 567),
+                (x - 18, 536),
+                (x + 7, 557),
+                (x + 20, 547),
+                (x + 45, 567),
+                (x + 45, 575),
+                (x - 45, 575),
+            ],
+            "#80aba3",
+        )
+    return im
+
+
+@lru_cache(None)
+def ames_astronaut(step):
+    """A small original sprite reused at different projected distances."""
+    im = Image.new("RGBA", (180, 244))
+    d = ImageDraw.Draw(im)
+    suit, dark, edge = "#faf2dd", "#254f59", "#7d8375"
+    d.rounded_rectangle((25, 105, 65, 179), 10, fill="#ce694c", outline=dark, width=4)
+    for x, direction in [(67, -1), (113, 1)]:
+        dy = direction * step
+        d.line((x, 166, x + 4 * direction, 222 + dy), fill=edge, width=27)
+        d.rounded_rectangle((x - 16, 215 + dy, x + 21, 238 + dy), 6, fill=dark)
+    d.rounded_rectangle((48, 98, 135, 180), 24, fill=suit, outline=edge, width=4)
+    d.line((117, 119, 146, 159 - step), fill=edge, width=20)
+    dot(d, 145, 160 - step, 9, "#f6e5be")
+    d.rounded_rectangle((72, 128, 112, 148), 5, fill="#c95742")
+    d.ellipse((46, 12, 140, 111), fill=suit, outline=edge, width=5)
+    d.rounded_rectangle((64, 35, 131, 84), 16, fill=dark)
+    d.line((73, 58, 92, 44, 111, 44), fill="#a2dfcb", width=5)
+    d.line((80, 71, 104, 56), fill="#55928c", width=3)
+    return im
+
+
+def ames_overhead(im, progress):
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((38, 346, 661, 853), 29, fill="#20424c")
+    label(im, 390, "VISTA DE CIMA", 23, "#f9db9c", "SansMono-Bold")
+    far, near, cam = (139, 466), (563, 627), (348, 794)
+    d.polygon([far, near, (607, 750), (85, 750)], fill="#487779")
+    d.line((cam, far), fill="#a4c8b3", width=2)
+    d.line((cam, near), fill="#a4c8b3", width=2)
+    d.line((far, near), fill="#f6d093", width=7)
+    label(im, 443, "MAIS LONGE", 22, "#fef4e1", x=146)
+    label(im, 585, "MAIS PERTO", 22, "#fef4e1", x=547)
+    x = far[0] + (near[0] - far[0]) * progress
+    y = far[1] + (near[1] - far[1]) * progress
+    dot(d, x, y, 13, "#f47a63")
+    d.polygon([(337, 795), (359, 795), (348, 777)], "#f6d093")
+    label(im, 822, "CÂMERA", 19, "#f9db9c", "SansMono-Bold")
+
+
+def ames_room(t):
+    im = ames_scenery().copy()
+    phase = 2 * pi * (t + 1.45) / 13.0
+    progress = (1 - cos(phase)) / 2
+    if 15 <= t < 22:
+        ames_overhead(im, progress)
+    else:
+        x, height = ames_position(progress)
+        feet = 748
+        d = ImageDraw.Draw(im)
+        radius = height * 0.22
+        d.ellipse((x - radius, feet - 8, x + radius, feet + 8), fill="#a88068")
+        sprite = ames_astronaut(round(4 * sin(2 * pi * t / 0.72)))
+        if sin(phase) < 0:
+            sprite = sprite.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+        size = (round(height * sprite.width / sprite.height), round(height))
+        resized = sprite.resize(size, Image.Resampling.LANCZOS)
+        im.paste(resized, (round(x - size[0] / 2), feet - size[1]), resized)
+
+    ink, accent = "#293c42", "#9b4036"
+    if t < 7:
+        title = ("Em que lado ela", "parece maior?")
+        detail = ("Acompanhe a astronauta.", "Observe o tamanho durante a caminhada.")
+    elif t < 15:
+        title = ("E no caminho", "de volta?")
+        detail = (
+            "Compare o tamanho nas duas pontas.",
+            "Repare também no formato da sala.",
+        )
+    elif t < 22:
+        title = ("O segredo está", "na sala.")
+        detail = (
+            "Um canto fica mais perto da câmera.",
+            "De frente, a sala parece retangular.",
+        )
+    else:
+        title = ("Mesma altura.", "Distâncias diferentes.")
+        detail = ("Agora reveja a caminhada.", "SALA DE AMES • SIMULAÇÃO")
+    label(im, 211, title[0], 54, ink, "Serif-Bold")
+    label(im, 278, title[1], 54, accent, "Serif-Bold")
+    label(im, 927, detail[0], 36, ink)
+    label(im, 980, detail[1], 29, accent)
+    return im
+
+
+EPISODIOS["2026-12-30"] = (
+    "Em que lado ela parece maior? | perspectiva da sala de Ames",
+    ames_room,
+    [(1, 28, [7, 15, 22])],
+)
