@@ -1615,3 +1615,235 @@ EPISODIOS["2026-12-30"] = (
     ames_room,
     [(1, 28, [7, 15, 22])],
 )
+
+
+# Busca visual. A posição do alvo permanece fixa até a confirmação de cada rodada.
+BOT_ROUNDS = (
+    (0, 3.2, 4.8, 3, 5, "Ache o robô", "de um olho só!", "Um olho só"),
+    (4.8, 8.8, 10.4, 4, 9, "Qual olha", "para a esquerda?", "Olhar para a esquerda"),
+    (10.4, 16, 18, 5, 8, "Qual pisca", "um olho só?", "Quantos você acertou?"),
+)
+BOT_COLORS = (
+    ("#141039", "#4430a5", "#56ffda", "#6c99ff", "#eefaff"),
+    ("#180b2c", "#882f69", "#ffdf54", "#ff8749", "#fff4c7"),
+    ("#041630", "#036273", "#ffacdd", "#5089ca", "#b8fff6"),
+)
+
+
+@lru_cache(None)
+def bot_space(level):
+    from PIL import ImageColor
+
+    bg, light, pop, _, _ = BOT_COLORS[level]
+    y, x = np.mgrid[0:H, 0:W]
+    f = np.exp(-((x - 345) ** 2 / 134000 + (y - 605) ** 2 / 176000))
+    lo, hi = (np.array(ImageColor.getrgb(c)) for c in (bg, light))
+    a = lo + f[..., None] * (hi - lo)
+    rng = np.random.default_rng(300 + level)
+    im = Image.fromarray(np.uint8(np.clip(a + rng.normal(0, 1.3, (H, W, 1)), 0, 255)))
+    d = ImageDraw.Draw(im, "RGBA")
+    for _ in range(360):
+        sx, sy = rng.integers(0, W), rng.integers(0, H)
+        if 40 < sx < 650 and 85 < sy < 1050:
+            continue
+        r = float(rng.uniform(0.3, 2))
+        dot(d, sx, sy, r, (212, 240, 255, int(rng.integers(30, 160))))
+    for sx, sy, sz in [
+        (51, 311, 9),
+        (641, 167, 12),
+        (610, 1026, 8),
+        (108, 1074, 6),
+        (683, 674, 9),
+        (88, 106, 5),
+    ]:
+        d.polygon(
+            [
+                (sx, sy - sz * 2),
+                (sx + 2, sy - 2),
+                (sx + sz, sy),
+                (sx + 2, sy + 2),
+                (sx, sy + sz * 2),
+                (sx - 2, sy + 2),
+                (sx - sz, sy),
+                (sx - 2, sy - 2),
+            ],
+            fill=pop,
+        )
+    # Planetary horizon and a thin rim of reflected light below the controls.
+    for r in range(22, 0, -1):
+        d.ellipse(
+            (-425 - r, 1102 - r, 1390 + r, 2540 + r),
+            fill=(*ImageColor.getrgb(light), 18),
+        )
+    d.ellipse((-425, 1102, 1390, 2540), fill=light, outline=pop, width=3)
+    for q in range(8):
+        d.arc(
+            (-425, 1102 + q * 18, 1390, 2540),
+            180,
+            357,
+            fill=(255, 255, 255, 24),
+            width=3,
+        )
+    return im
+
+
+@lru_cache(None)
+def bot_shell(level):
+    from PIL import ImageColor
+
+    _, _, pop, edge, top = BOT_COLORS[level]
+    im = Image.new("RGBA", (320, 292))
+    d = ImageDraw.Draw(im)
+
+    def box(x, y, w, h, r, c):
+        d.rounded_rectangle((x, y, x + w, y + h), radius=r, fill=c)
+
+    dark = "#111331"
+    box(151, 27, 18, 52, 8, dark)
+    box(155, 27, 7, 45, 3, edge)
+    dot(d, 160, 25, 20, dark)
+    dot(d, 160, 25, 15, pop)
+    dot(d, 155, 19, 6, "#fffce9")
+    for x in [6, 264]:
+        box(x, 119, 49, 95, 23, dark)
+        box(x + 6, 126, 37, 77, 17, edge)
+        box(x + 10, 131, 28, 45, 14, top)
+        box(x + 14, 136, 17, 12, 6, "#ffffff")
+    box(31, 61, 258, 213, 78, dark)
+    box(38, 68, 244, 195, 72, edge)
+    c1, c2 = np.array(ImageColor.getrgb(top)), np.array(ImageColor.getrgb(edge))
+    for k in range(41):
+        c = tuple(np.uint8(c2 + (c1 - c2) * (k / 40) ** 0.58))
+        box(38 + k // 3, 68, 244 - 2 * (k // 3), 189 - k, 72 - k // 2, c)
+    d.arc((53, 75, 201, 185), 199, 270, fill="white", width=7)
+    box(50, 99, 220, 137, 56, top)
+    box(50, 95, 220, 132, 56, edge)
+    box(53, 99, 214, 123, 52, dark)
+    box(62, 107, 196, 103, 43, "#202046")
+    box(66, 122, 188, 87, 38, "#10142c")
+    d.arc((142, 164, 178, 190), 10, 170, fill=top, width=5)
+    for x in (94, 226):
+        box(x - 11, 184, 22, 7, 3, "#fb7796")
+    return im
+
+
+@lru_cache(maxsize=180)
+def bot_face(level, odd, phase, size):
+    im = bot_shell(level).copy()
+    d = ImageDraw.Draw(im)
+    color = BOT_COLORS[level][2]
+    for j, x in enumerate([160] if level == 0 and odd else [113, 207]):
+        if level == 1:
+            dot(d, x, 148, 30, "#fdfaec")
+            px = x + (-15 if odd else 15)
+            dot(d, px, 148, 15, "#0e1226")
+            dot(d, px - 4, 142, 4, "#ffffff")
+        else:
+            h = 29 if level == 2 and odd and j == 1 else 29 - phase * 3
+            w = 28 if level == 0 and odd else 19
+            d.rounded_rectangle((x - w, 148 - h, x + w, 148 + h), min(w, h), fill=color)
+            if h > 12:
+                dot(d, x - 6, 148 - h + 9, 6, "white")
+    return im.resize((size, round(size * 292 / 320)), Image.Resampling.LANCZOS)
+
+
+def bot_board(level, local):
+    _, _, _, n, target, *_ = BOT_ROUNDS[level]
+    for i in range(n * n):
+        row, col = divmod(i, n)
+        pitch = 585 / n
+        x = round(341 + (col - (n - 1) / 2) * pitch)
+        y = round(
+            614
+            + (row - (n - 1) / 2) * pitch * 0.94
+            + 4 * sin(2 * pi * local / 1.6 + row * 0.8 + col * 0.6)
+        )
+        # Both eyes blink together except for the single target in round three.
+        if level == 2:
+            lag = (row * 2 + col * 3) % 5 * 0.13
+            dist = abs((local - lag) % 1.6 - 0.65)
+            phase = round(8 * ease((0.33 - dist) / 0.18))
+        else:
+            phase = 0
+        yield i, x, y, phase, round(pitch * 0.94), i == target
+
+
+def robot_quiz(t):
+    level = next(i for i, r in enumerate(BOT_ROUNDS) if t < r[2])
+    start, reveal, _, n, target, a, b, answer = BOT_ROUNDS[level]
+    im = bot_space(level).copy()
+    _, _, pop, _, _ = BOT_COLORS[level]
+    d = ImageDraw.Draw(im)
+    show = t >= reveal
+    u = ease((t - reveal - 0.54) / 0.32)
+    for _, x, y, phase, w, odd in bot_board(level, min(t, reveal) - start):
+        if show:
+            phase = 8 if level == 2 else 0
+            if odd:
+                x = round(x * (1 - u) + 341 * u)
+                y = round(y * (1 - u) + 604 * u)
+                w = round(w * (1 - u) + 369 * u)
+                if u == 0:
+                    r = w // 2 + 3
+                    d.rounded_rectangle(
+                        (x - r, y - r, x + r, y + r), 20, outline=pop, width=5
+                    )
+                if u == 1:
+                    for k in range(16):
+                        angle = 2 * pi * k / 16
+                        r = 185 + 15 * sin(4 * t + k)
+                        cx = 341 + r * cos(angle)
+                        cy = 604 + r * sin(angle)
+                        d.line(
+                            (cx, cy, cx + 20 * cos(angle), cy + 20 * sin(angle)),
+                            fill=pop,
+                            width=5,
+                        )
+            elif u > 0:
+                continue
+        sprite = bot_face(level, odd, phase, w)
+        if show and not odd:
+            sprite = sprite.copy()
+            sprite.putalpha(sprite.getchannel("A").point(lambda p: p * 0.33))
+        im.paste(sprite, (x - w // 2, y - sprite.height // 2), sprite)
+    for k in range(3):
+        x = 246 + 70 * k
+        d.rounded_rectangle(
+            (x, 119, x + 53, 128), 4, fill=pop if k <= level else "#655984"
+        )
+    label(im, 211, a if not show else "Era este!", 61, x=341)
+    label(
+        im,
+        282,
+        b if not show else f"{target // n + 1}ª linha, {target % n + 1}ª coluna",
+        54 if not show else 39,
+        pop,
+        x=341,
+        maxw=591,
+    )
+    if not show:
+        d.rounded_rectangle((87, 940, 595, 957), 8, fill="#080f2a")
+        remaining = (reveal - t) / (reveal - start)
+        d.rounded_rectangle(
+            (87, 940, 87 + max(2, round(508 * remaining)), 957), 8, fill=pop
+        )
+        label(
+            im,
+            1009,
+            f"FASE {level + 1}/3   •   {(reveal - t):.1f} s".replace(".", ","),
+            32,
+            x=341,
+            style="SansMono-Bold",
+        )
+    else:
+        label(im, 959, answer, 40, pop, x=341)
+        if level == 2:
+            label(im, 1018, "0, 1, 2 ou 3?", 37, x=341)
+    return im
+
+
+EPISODIOS["2026-12-31"] = (
+    "Ache o robô diferente | busca visual em três rodadas",
+    robot_quiz,
+    [(1, 18, [3.2, 4.8, 8.8, 10.4, 16])],
+)
