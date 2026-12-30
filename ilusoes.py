@@ -1847,3 +1847,169 @@ EPISODIOS["2026-12-31"] = (
     robot_quiz,
     [(1, 18, [3.2, 4.8, 8.8, 10.4, 16])],
 )
+
+
+# Duas fontes iluminam a parede por trás da câmera. A cor da sombra
+# depende de qual fonte é bloqueada pelo disco, entre as lâmpadas e a parede.
+LIGHT_WINDOW = (54, 353, 642, 743)
+LIGHT_AMBER = "#ffbc63"
+LIGHT_BLUE = "#70caff"
+
+
+@lru_cache(maxsize=1)
+def shadow_light_set():
+    im = Image.new("RGB", (W, H), "#151723")
+    d = ImageDraw.Draw(im)
+    for x in range(28, W, 20):
+        for y in range(25, H, 20):
+            dot(d, x, y, 0.8, "#343648")
+    d.rounded_rectangle((36, 325, 661, 769), 36, fill="#090c17")
+    d.rounded_rectangle(
+        (38, 319, 658, 762), 34, fill="#303149", outline="#6c6c87", width=2
+    )
+    d.rounded_rectangle((47, 345, 649, 751), 23, fill="#121322")
+    d.rounded_rectangle(
+        (55, 779, 642, 957), 20, fill="#1a1b2e", outline="#45465e", width=2
+    )
+    for x in (73, 623):
+        dot(d, x, 336, 3, "#9ea2ba")
+    return im
+
+
+@lru_cache(maxsize=1)
+def light_field():
+    x0, y0, x1, y1 = LIGHT_WINDOW
+    width, height = x1 - x0, y1 - y0
+    x, y = np.meshgrid(np.arange(width), np.arange(height))
+    vignette = 0.96 - 0.26 * (((x - 294) / 294) ** 2 + ((y - 193) / 205) ** 2)
+    grain = np.random.default_rng(111).normal(0, 0.004, x.shape)
+    clip = Image.new("L", (width, height))
+    ImageDraw.Draw(clip).rounded_rectangle((0, 0, width - 1, height - 1), 17, fill=255)
+    return x, y, np.clip(vignette + grain, 0.42, 0.98), clip
+
+
+@lru_cache(maxsize=100)
+def two_shadow_wall(shift, amber_power):
+    x, y, paper, _ = light_field()
+    # Negative space in each beam. The left lamp projects its shadow to the right.
+    blocked = []
+    for center in (375 + shift, 213 + shift):
+        distance = np.hypot((x - center) / 126, (y - 208) / 124)
+        blocked.append(np.clip((1.035 - distance) / 0.085, 0, 1))
+    amber_beam = (1 - blocked[0]) * (amber_power / 100)
+    blue_beam = 1 - blocked[1]
+    energy = np.array([0.008, 0.009, 0.015]) + paper[:, :, None] * (
+        amber_beam[:, :, None] * np.array([0.91, 0.48, 0.015])
+        + blue_beam[:, :, None] * np.array([0.02, 0.44, 0.94])
+    )
+    # Light adds in linear RGB. Encode the result for an sRGB display.
+    pixels = np.round((1.055 * np.clip(energy, 0, 1) ** (1 / 2.4) - 0.055) * 255)
+    return Image.fromarray(np.uint8(np.clip(pixels, 0, 255)))
+
+
+def light_switch(im, x, color, name, active=True):
+    d = ImageDraw.Draw(im)
+    panel, border = ("#343248", color) if active else ("#242437", "#5a5b75")
+    d.rounded_rectangle(
+        (x - 122, 826, x + 122, 922), 13, fill=panel, outline=border, width=2
+    )
+    position = x - 89
+    d.rounded_rectangle((position - 13, 844, position + 13, 902), 13, fill="#131420")
+    dot(d, position, 859 if active else 886, 9, border)
+    label(im, 858, name, 27, color if active else "#bac0d2", x=x + 15)
+    label(
+        im,
+        891,
+        "LIGADA" if active else "DESLIGADA",
+        16,
+        "#f0eef7",
+        "SansMono-Bold",
+        x=x + 15,
+    )
+
+
+def light_path(im, both_blocked):
+    d = ImageDraw.Draw(im)
+    d.line([(145, 801), (553, 801)], fill="#8189a8", width=4)
+    if both_blocked:
+        d.line([(518, 919), (369, 861)], fill=LIGHT_BLUE, width=5)
+        for y in range(823, 858, 10):
+            x = 348 - (860 - y) * 1.83
+            d.line([(x, y), (x - 6, y - 3)], fill="#535c74", width=3)
+    else:
+        d.line([(518, 919), (454, 801)], fill=LIGHT_BLUE, width=5)
+        d.polygon([(450, 801), (450, 819), (466, 808)], fill=LIGHT_BLUE)
+    origin = (179, 919)
+    stop = (330, 860)
+    d.line([origin, stop], fill=LIGHT_AMBER, width=5)
+    for y in range(823, 858, 10):
+        x = 348 + (860 - y) * 1.83
+        d.line([(x, y), (x + 6, y - 3)], fill="#655d6b", width=3)
+    d.rounded_rectangle(
+        (317, 847, 379, 873), 13, fill="#eae6f3", outline="#121322", width=3
+    )
+    dot(d, *origin, 14, LIGHT_AMBER)
+    dot(d, 518, 919, 14, LIGHT_BLUE)
+    label(im, 943, "VISTA DE CIMA", 15, "#bfbed0", "SansMono-Bold")
+
+
+def colored_shadows(t):
+    im = shadow_light_set().copy()
+    d = ImageDraw.Draw(im)
+    # One slow transition per switch, with no periodic screen flashing.
+    amber_power = round(100 * (1 - ease((t - 5.6) / 0.62) + ease((t - 9.25) / 0.62)))
+    shift = round(15 * sin(1.23 * min(t, 5.6)) * (1 - ease((t - 4.4) / 1.2)))
+    im.paste(two_shadow_wall(shift, amber_power), LIGHT_WINDOW[:2], light_field()[3])
+
+    if t < 5.6:
+        first, second = "Na sombra azul,", "qual luz foi bloqueada?"
+        detail, last = "Laranja ou azul?", "Escolha antes de apagar uma luz."
+    elif t < 9.25:
+        first, second = "Apague a laranja.", "Repare na parede."
+        detail, last = "A parede fica azul.", "A luz azul continua ligada."
+    elif t < 13.7:
+        first, second = "Agora veja", "o caminho da luz."
+        detail, last = "O disco bloqueia a laranja.", "Só a azul chega a essa parte."
+    else:
+        first, second = "E na região escura", "entre as duas?"
+        detail, last = "Ali o disco bloqueia as duas.", "A região escurece."
+    title_color = "#f4f4fc"
+    label(im, 179, first, 53, title_color)
+    label(im, 247, second, 55, LIGHT_BLUE)
+    label(im, 1002, detail, 34, title_color)
+    label(im, 1053, last, 27, "#c0c5da")
+    label(im, 1129, "SIMULAÇÃO DE ÓPTICA", 17, "#a6acc8", "SansMono-Bold")
+    if 9.25 <= t:
+        light_path(im, both_blocked=t >= 13.7)
+    else:
+        light_switch(im, 207, LIGHT_AMBER, "LARANJA", amber_power > 50)
+        light_switch(im, 490, LIGHT_BLUE, "AZUL")
+
+    # The pointer lands inside the blue-only region, then in the overlap.
+    target_x = (430 + shift) if t < 13.7 else 348
+    if t < 5.6 or 9.87 <= t:
+        target_bottom = 610 if t >= 13.7 else 649
+        d.line([(target_x, 707), (target_x, target_bottom)], fill="#192637", width=5)
+        d.polygon(
+            [
+                (target_x, target_bottom - 11),
+                (target_x - 10, target_bottom + 5),
+                (target_x + 10, target_bottom + 5),
+            ],
+            fill="#192637",
+        )
+        if t >= 13.7:
+            dot(d, target_x, 557, 9, "#e8edf8")
+    d.rounded_rectangle((72, 307, 625, 313), 3, fill="#36384c")
+    if t > 0.08:
+        d.rounded_rectangle(
+            (72, 307, 72 + round(553 * t / 18), 313), 3, fill=LIGHT_BLUE
+        )
+    return im
+
+
+EPISODIOS["2027-01-01"] = (
+    "Qual luz foi bloqueada? | sombras coloridas por mistura aditiva",
+    colored_shadows,
+    [(1, 18, [5.6, 9.25, 13.7])],
+)
