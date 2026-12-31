@@ -2013,3 +2013,183 @@ EPISODIOS["2027-01-01"] = (
     colored_shadows,
     [(1, 18, [5.6, 9.25, 13.7])],
 )
+
+
+# Oito pás iguais criam uma simetria de 45°. A câmera de 10 fps captura
+# um avanço de 39° por quadro, visualmente equivalente a um recuo de 6°.
+TURBINE_RATE = 390
+TURBINE_ACCENT = "#fbda79"
+TURBINE_TRACE = "#9affca"
+
+
+@lru_cache(maxsize=1)
+def turbine_console():
+    y, x = np.mgrid[:H, :W]
+    light = np.exp(-((x - 340) ** 2 / 148000 + (y - 620) ** 2 / 240000))
+    rgb = np.array([12, 22, 23]) + light[:, :, None] * [15, 41, 38]
+    noise = np.random.default_rng(27).normal(0, 0.7, (H, W, 1))
+    im = Image.fromarray(np.uint8(np.clip(rgb + noise, 0, 255)))
+    d = ImageDraw.Draw(im)
+    for y0 in range(317, 925, 30):
+        for x0 in (48, 66, 630, 648):
+            dot(d, x0, y0, 1.4, "#3f6861")
+    for x0, direction in ((48, 1), (648, -1)):
+        for y0 in (313, 920):
+            h = 17 if y0 == 313 else -17
+            d.line([(x0, y0 + h), (x0, y0), (x0 + direction * 26, y0)], "#64867a", 2)
+    d.rounded_rectangle(
+        (54, 950, 642, 1068), 16, fill="#132827", outline="#476e64", width=2
+    )
+    return im
+
+
+@lru_cache(maxsize=8)
+def turbine_housing(radius):
+    side = 2 * radius + 5
+    center = radius + 2
+    im = Image.new("RGBA", (side, side))
+    d = ImageDraw.Draw(im)
+    colors = (
+        (1.0, "#0a1a18"),
+        (0.97, "#90ada0"),
+        (0.95, "#536f63"),
+        (0.93, "#354e47"),
+        (0.86, "#638374"),
+        (0.83, "#111c20"),
+    )
+    for proportion, color in colors:
+        dot(d, center, center, radius * proportion, color)
+    for index in range(32):
+        theta = 2 * pi * index / 32
+        ux, uy = cos(theta), sin(theta)
+        d.line(
+            [
+                (center + radius * 0.884 * ux, center + radius * 0.884 * uy),
+                (center + radius * 0.917 * ux, center + radius * 0.917 * uy),
+            ],
+            "#a0b4a1" if index % 4 == 0 else "#648579",
+            max(1, radius // 92),
+        )
+    for direction in range(0, 360, 90):
+        direction *= pi / 180
+        x = center + 0.95 * radius * cos(direction)
+        y = center + 0.95 * radius * sin(direction)
+        dot(d, x, y, radius * 0.026, "#122925")
+        d.line((x - radius * 0.011, y, x + radius * 0.011, y), "#ccd8bf", 1)
+    return im
+
+
+def turbine_angle(t, capture_rate):
+    sample = int(t * capture_rate + 1e-7) / capture_rate
+    return TURBINE_RATE * sample
+
+
+def draw_turbine(im, x, y, radius, angle, mark=False):
+    shell = turbine_housing(radius)
+    im.paste(shell, (x - shell.width // 2, y - shell.height // 2), shell)
+    d = ImageDraw.Draw(im)
+    # As pás têm curvatura e os mesmos detalhes, de modo que a simetria
+    # permanece exata até aparecer o marcador que identifica uma delas.
+    for index in range(8):
+        base = (angle + index * 45 - 90) * pi / 180
+
+        def point(distance, sweep, base=base):
+            theta = base + sweep * pi / 180
+            return x + radius * distance * cos(theta), y + radius * distance * sin(
+                theta
+            )
+
+        blade = [
+            (0.12, -11),
+            (0.36, -11),
+            (0.66, -18),
+            (0.79, -20),
+            (0.81, -7),
+            (0.73, 1),
+            (0.46, 8),
+            (0.21, 11),
+        ]
+        d.polygon([point(*p) for p in blade], fill="#c99243")
+        d.polygon(
+            [point(*p) for p in blade[:5]] + [point(0.43, -3), point(0.2, 3)],
+            fill="#e5b15f",
+        )
+        d.line(
+            [point(0.22, -9), point(0.56, -14), point(0.77, -17)],
+            "#ffe4ab",
+            max(1, radius // 85),
+        )
+        d.line([point(0.46, 8), point(0.72, 1)], "#89552b", max(1, radius // 70))
+        px, py = point(0.71, -10)
+        dot(d, px, py, max(2, radius * 0.018), "#8b5a2f")
+        if mark and index == 0:
+            dot(d, px, py, radius * 0.065, "#195747")
+            dot(d, px, py, radius * 0.044, TURBINE_TRACE)
+            dot(d, px, py, radius * 0.017, "#ffffff")
+    for factor, fill in (
+        (0.194, "#161b1d"),
+        (0.17, "#7a8f7d"),
+        (0.135, "#536e64"),
+        (0.11, "#394f48"),
+    ):
+        dot(d, x, y, factor * radius, fill)
+    d.arc(
+        (
+            x - radius * 0.135,
+            y - radius * 0.135,
+            x + radius * 0.135,
+            y + radius * 0.135,
+        ),
+        195,
+        342,
+        fill="#adbaaa",
+        width=max(1, radius // 92),
+    )
+
+
+def camera_aliasing(t):
+    im = turbine_console().copy()
+    d = ImageDraw.Draw(im)
+    mint = TURBINE_TRACE
+    if t < 5.8:
+        title = ("Pra que lado gira", "esta turbina?")
+        detail = ("Horário ou anti-horário?", "Escolha pelo que você vê.")
+        draw_turbine(im, 348, 617, 251, turbine_angle(t, 10))
+        label(im, 907, "CÂMERA • 10 QUADROS/S", 24, "#b2d1c4", "SansMono-Bold")
+    elif t < 11.4:
+        title = ("Siga o ponto", "na ponta da pá.")
+        detail = (
+            "Ele avança no sentido horário.",
+            "Veja os quadros em câmera lenta.",
+        )
+        # O segmento alterna lentamente pares de quadros consecutivos.
+        phase = t - 5.8
+        frame = int(phase / 0.7)
+        draw_turbine(im, 348, 617, 251, 39 * frame, mark=True)
+        label(im, 907, "AVANÇO REAL • 39° POR QUADRO", 23, "#b2d1c4", "SansMono-Bold")
+    else:
+        title = ("Mesma turbina,", "duas gravações.")
+        detail = ("Com poucos quadros,", "uma pá parece ser a anterior.")
+        draw_turbine(im, 192, 616, 138, turbine_angle(t, 30))
+        draw_turbine(im, 504, 616, 138, turbine_angle(t, 10))
+        label(im, 811, "30 QUADROS/S", 24, "#e4f0e1", "SansMono-Bold", x=192)
+        label(im, 811, "10 QUADROS/S", 24, "#e4f0e1", "SansMono-Bold", x=504)
+        label(im, 858, "Giro real ↻", 27, mint, x=192)
+        label(im, 858, "Parece voltar ↺", 25, TURBINE_ACCENT, x=504)
+    label(im, 173, title[0], 55, "#f4faf0")
+    label(im, 242, title[1], 58, TURBINE_ACCENT)
+    label(im, 985, detail[0], 32, "#f4faf0")
+    label(im, 1032, detail[1], 27, "#c6e2d2")
+    label(im, 1124, "SIMULAÇÃO • EFEITO ESTROBOSCÓPICO", 18, "#a7c6b5", "SansMono-Bold")
+    d.rounded_rectangle((77, 293, 617, 299), 3, fill="#3d5d58")
+    length = round(540 * t / 18)
+    if length > 6:
+        d.rounded_rectangle((77, 293, 77 + length, 299), 3, fill=mint)
+    return im
+
+
+EPISODIOS["2027-01-02"] = (
+    "Pra que lado gira esta turbina? | o efeito roda de carroça",
+    camera_aliasing,
+    [(0, 18, [5.8, 11.4])],
+)
