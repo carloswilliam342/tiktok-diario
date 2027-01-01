@@ -2193,3 +2193,147 @@ EPISODIOS["2027-01-02"] = (
     camera_aliasing,
     [(0, 18, [5.8, 11.4])],
 )
+
+
+# Modelo de duas partículas deslizando sem atrito. O raio da cicloide é 1 m
+# e ambos os trajetos têm a mesma origem e o mesmo destino (π, 2), com y para baixo.
+SLIDE_GRAVITY = 9.81
+SLIDE_STRAIGHT_END = (pi * pi + 4) ** 0.5 / SLIDE_GRAVITY**0.5
+SLIDE_CURVED_END = pi / SLIDE_GRAVITY**0.5
+SLIDE_SCALE = 119
+
+
+def slide_position(seconds, curved):
+    if curved:
+        theta = min(pi, (SLIDE_GRAVITY**0.5) * seconds)
+        return theta - sin(theta), 1 - cos(theta)
+    fraction = min(1, (seconds / SLIDE_STRAIGHT_END) ** 2)
+    return pi * fraction, 2 * fraction
+
+
+def slide_screen(x, y, track_y):
+    return 150 + SLIDE_SCALE * x, track_y + SLIDE_SCALE * y
+
+
+@lru_cache(maxsize=1)
+def two_slides_scene():
+    y, x = np.mgrid[:H, :W]
+    glow = np.exp(-((x - 348) ** 2 + (y - 618) ** 2) / 180000)
+    values = np.array([231, 219, 201]) + glow[..., None] * [22, 25, 31]
+    values += np.random.default_rng(313).normal(0, 0.8, (H, W, 1))
+    im = Image.fromarray(np.uint8(np.clip(values, 0, 255)))
+    d = ImageDraw.Draw(im)
+    for row, (top, color) in enumerate(((322, "#9d432e"), (617, "#584aba"))):
+        d.rounded_rectangle((50, top + 6, 645, top + 290), 22, fill="#cfc3ad")
+        d.rounded_rectangle(
+            (48, top, 647, top + 284), 21, fill="#fffaf0", outline="#c4b894", width=2
+        )
+        track_y = top + 24
+        start = slide_screen(0, 0, track_y)
+        arrived = slide_screen(pi, 2, track_y)
+        for j in range(5):
+            yy = round(track_y + j * SLIDE_SCALE / 2)
+            d.line((103, yy, 593, yy), fill="#e8ddc7", width=2)
+        for j in range(6):
+            xx = round(150 + j * pi * SLIDE_SCALE / 5)
+            d.line(
+                (xx, track_y, xx, track_y + 2 * SLIDE_SCALE), fill="#efe4cf", width=2
+            )
+        points = []
+        for i in range(121):
+            q = pi * i / 120
+            dx, dy = (q - sin(q), 1 - cos(q)) if row else (q, 2 * i / 120)
+            points.append(slide_screen(dx, dy, track_y))
+        d.line(points, fill="#e1d8c7", width=18, joint="curve")
+        d.line(points, fill=color, width=6, joint="curve")
+        d.ellipse(
+            (start[0] - 20, start[1] - 18, start[0] + 20, start[1] + 20),
+            outline=color,
+            width=2,
+        )
+        for flag_row in range(4):
+            for col in range(2):
+                fy = arrived[1] - 22 + flag_row * 11
+                fx = arrived[0] + 3 + col * 11
+                d.rectangle(
+                    (fx, fy, fx + 10, fy + 10),
+                    fill="#2c2734" if (flag_row + col) % 2 else "#fffaf2",
+                )
+        label(
+            im, top + 46, "CURVA" if row else "RETA", 26, color, "SansMono-Bold", x=536
+        )
+    return im
+
+
+@lru_cache(maxsize=2)
+def slide_marbles(curved):
+    r = 20
+    y, x = np.mgrid[-r : r + 1, -r : r + 1] / r
+    alpha = np.clip((1 - np.hypot(x, y)) * r, 0, 1)
+    z = np.sqrt(np.maximum(0, 1 - x * x - y * y))
+    shade = np.clip(-0.46 * x - 0.51 * y + 0.81 * z, 0, 1)
+    shine = np.exp(-((x + 0.32) ** 2 + (y + 0.38) ** 2) / 0.15)
+    base, brightness = (
+        ([42, 27, 103], [95, 112, 138]) if curved else ([101, 32, 13], [155, 102, 55])
+    )
+    rgb = (
+        np.array(base) + shade[..., None] * brightness + shine[..., None] * [58, 53, 44]
+    )
+    return Image.fromarray(np.uint8(np.dstack([np.clip(rgb, 0, 255), alpha * 255])))
+
+
+def slide_race(t):
+    im = two_slides_scene().copy()
+    d = ImageDraw.Draw(im)
+    ink, violet = "#2b273f", "#5746a7"
+    if t < 7.8:
+        seconds = max(0, (t - 0.45) / 4.5)
+    elif t < 14.2:
+        seconds = max(0, (t - 8) / 4.8)
+    else:
+        seconds = SLIDE_STRAIGHT_END
+
+    for row, (top, curved, end) in enumerate(
+        ((322, False, SLIDE_STRAIGHT_END), (617, True, SLIDE_CURVED_END))
+    ):
+        x, y = slide_screen(*slide_position(seconds, curved), top + 24)
+        ball = slide_marbles(curved)
+        ix, iy = round(x), round(y)
+        d.ellipse((ix - 19, iy + 12, ix + 20, iy + 22), fill="#dfd2bd")
+        im.paste(ball, (ix - 20, iy - 20), ball)
+        timer = min(end, seconds)
+        stamp = f"{timer:.2f}".replace(".", ",") + " s"
+        active_ink = "#9d432e" if not row else violet
+        if seconds >= end and curved:
+            d.rounded_rectangle((458, top + 69, 614, top + 110), 11, fill="#ded4ff")
+        label(im, top + 91, stamp, 24, active_ink, "SansMono-Bold", x=536)
+
+    if t < 0.45 + 4.5 * SLIDE_CURVED_END:
+        title = ("Qual bolinha", "chega primeiro?")
+        detail = ("Reta ou curva?", "As duas partem juntas, da mesma altura.")
+    elif t < 7.8:
+        title = ("A curva chegou", "primeiro!")
+        detail = ("Olhe os dois tempos.", "O cronômetro para na chegada.")
+    elif t < 14.2:
+        title = ("Agora repare", "no começo.")
+        detail = (
+            "A curva começa mais íngreme.",
+            "A bolinha ganha velocidade mais cedo.",
+        )
+    else:
+        title = ("A curva é mais longa.", "Chega antes.")
+        detail = ("É a curva de descida mais rápida.", "O nome dela é cicloide.")
+
+    label(im, 171, title[0], 55, ink)
+    label(im, 243, title[1], 63, violet)
+    label(im, 967, detail[0], 36, ink)
+    label(im, 1021, detail[1], 28, "#514161")
+    label(im, 1104, "SIMULAÇÃO • SEM ATRITO", 18, "#594c5b", "SansMono-Bold")
+    return im
+
+
+EPISODIOS["2027-01-03"] = (
+    "Qual bolinha chega primeiro? | braquistócrona e cicloide",
+    slide_race,
+    [(1, 18, [4.97, 7.8, 14.2])],
+)
