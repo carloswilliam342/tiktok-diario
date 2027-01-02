@@ -2337,3 +2337,172 @@ EPISODIOS["2027-01-03"] = (
     slide_race,
     [(1, 18, [4.97, 7.8, 14.2])],
 )
+
+
+REFRACTION_CENTER = 347
+REFRACTION_WATER = 574
+REFRACTION_INK = "#172d40"
+
+
+def paint_arrow(d, cx, cy, color):
+    points = ((-74, -14), (28, -14), (28, -31), (76, 0), (28, 31), (28, 14), (-74, 14))
+    d.polygon([(cx + x, cy + y) for x, y in points], fill=color)
+
+
+@lru_cache(maxsize=1)
+def arrow_experiment_scene():
+    y, x = np.mgrid[:H, :W]
+    aura = np.exp(-((x - 190) ** 2 + (y - 575) ** 2) / 330000)
+    values = np.array([22, 38, 52]) + aura[..., None] * np.array([46, 59, 64])
+    table = y >= 803
+    shade = np.clip((y - 803) / 430, 0, 1)
+    wood = np.array([181, 125, 75]) + shade[..., None] * np.array([-98, -72, -38])
+    values = np.where(table[..., None], wood, values)
+    values += np.random.default_rng(329).normal(0, 0.8, (H, W, 1))
+    im = Image.fromarray(np.uint8(np.clip(values, 0, 255)))
+    d = ImageDraw.Draw(im)
+    for pane in ((-35, 304, 180, 806), (541, 305, 751, 806)):
+        d.rounded_rectangle(pane, 22, outline="#526b78", width=3)
+    d.line((0, 803, 720, 803), fill="#f1c68b", width=3)
+
+    shadow = Image.new("RGBA", im.size)
+    sd = ImageDraw.Draw(shadow)
+    sd.ellipse((142, 781, 595, 870), fill=(12, 18, 30, 160))
+    sd.rounded_rectangle((166, 345, 534, 822), 14, fill=(4, 10, 19, 175))
+    im = Image.alpha_composite(
+        im.convert("RGBA"), shadow.filter(ImageFilter.GaussianBlur(19))
+    ).convert("RGB")
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((168, 345, 526, 798), 13, fill="#cfb796")
+    d.rounded_rectangle(
+        (168, 337, 523, 791), 13, fill="#fff2d4", outline="#fef9ef", width=2
+    )
+    for py in range(373, 780, 21):
+        d.line((185, py, 506, py), fill="#f2e2c2", width=1)
+    d.line((198, 357, 198, 769), fill="#e8c198", width=2)
+    for cy in (461, 666):
+        paint_arrow(d, REFRACTION_CENTER, cy, "#c45136")
+    return im
+
+
+@lru_cache(maxsize=1)
+def glass_mesh():
+    width, height = 328, 512
+    y, x = np.mgrid[:height, :width]
+    silhouette = Image.new("L", (width, height))
+    d = ImageDraw.Draw(silhouette)
+    d.rounded_rectangle((0, 25, width - 1, height - 1), 54, fill=255)
+    d.ellipse((0, 0, width - 1, 59), 255)
+    return y, x, np.asarray(silhouette) / 255
+
+
+def refraction_glass(im, center, t):
+    y, x, alpha = glass_mesh()
+    left, top = round(center) - 164, 336
+    px = left + x
+    py = top + y
+    mid = x - 164
+    side = np.clip(np.abs(mid) / 164, 0, 1)
+    # An upright cylinder converges rays sideways. This is an illustrative
+    # image-plane mapping for a card placed beyond that horizontal focus.
+    waterline = REFRACTION_WATER - top + 2 * sin(1.7 * t)
+    water = np.clip((y - waterline) / 3, 0, 1)
+    mapped = center + mid * (0.98 - 2.17 * water + 0.20 * water * side**2)
+    sx = np.round(mapped).astype(int).clip(0, W - 1)
+    ix = px.clip(0, W - 1)
+    base = np.asarray(im, dtype=float)[py, ix]
+    bent = np.asarray(im, dtype=float)[py, sx]
+    refracted = np.where(alpha[..., None] > 0, bent, base)
+    tinted = refracted * (
+        1 - water[..., None] * np.array([0.19, 0.055, 0.035])
+    ) + water[..., None] * [0, 6, 13]
+    specular = (
+        0.25 * np.exp(-(((mid + 137) / 10) ** 2))
+        + 0.19 * np.exp(-(((mid - 138) / 13) ** 2))
+        + 0.065 * np.exp(-(((mid + 108) / 17) ** 2))
+    )
+    tinted = tinted * (1 - specular[..., None]) + specular[..., None] * [193, 238, 247]
+    rgb = tinted * alpha[..., None] + base * (1 - alpha[..., None])
+    glass = Image.fromarray(np.uint8(np.clip(rgb, 0, 255)))
+    gd = ImageDraw.Draw(glass, "RGBA")
+    gd.arc((1, 0, 326, 61), 0, 360, fill=(225, 249, 250, 211), width=3)
+    gd.arc((7, 7, 320, 60), 6, 172, fill=(219, 249, 245, 92), width=2)
+    gy = round(waterline)
+    gd.ellipse((8, gy - 14, 320, gy + 14), outline=(158, 237, 247, 149), width=2)
+    gd.arc((13, gy - 12, 315, gy + 12), 4, 175, fill=(237, 253, 250, 181), width=3)
+    for ax in (4, 323):
+        gd.line((ax, 45, ax, 452), fill=(207, 243, 248, 110), width=2)
+    gd.arc((3, 438, 325, 506), 0, 180, fill=(213, 247, 248, 162), width=4)
+    gd.arc((10, 445, 319, 489), 0, 172, fill=(171, 221, 224, 159), width=3)
+    gd.arc((10, 464, 318, 500), 12, 163, fill=(239, 244, 226, 93), width=2)
+    im.paste(glass, (left, top))
+
+
+def draw_refracted_rays(im):
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle(
+        (45, 339, 652, 854), 22, fill="#142b3c", outline="#42677c", width=2
+    )
+    label(im, 386, "VISTO DE CIMA", 22, "#bfdae0", "SansMono-Bold")
+    label(im, 482, "PAPEL", 23, "#ffe7ba", "SansMono-Bold", x=110)
+    label(im, 482, "COPO", 23, "#afe9fa", "SansMono-Bold", x=285)
+    label(im, 482, "IMAGEM", 23, "#ffe7ba", "SansMono-Bold", x=563)
+    d.ellipse((214, 536, 354, 706), fill="#1a475a", outline="#8bcbd8", width=3)
+    d.line((90, 621, 606, 621), fill="#526d79", width=2)
+    red = "#ffa34f"
+    green = "#83eacf"
+    # Ray paths bend at the cylinder and cross on the image side.
+    d.line([(109, 572), (223, 577), (340, 596), (562, 676)], fill=red, width=5)
+    d.line([(109, 676), (223, 665), (340, 646), (562, 572)], fill=green, width=5)
+    for x in (109, 562):
+        d.line((x, 563, x, 686), fill="#dce5d1", width=2)
+    for x, y, color in (
+        (109, 572, red),
+        (109, 676, green),
+        (562, 676, red),
+        (562, 572, green),
+    ):
+        dot(d, x, y, 9, color)
+    label(im, 779, "OS RAIOS SE CRUZAM", 27, "#badbdb", "SansMono-Bold")
+
+
+def reversing_arrow(t):
+    im = arrow_experiment_scene().copy()
+    if 8.5 <= t < 14:
+        draw_refracted_rays(im)
+    else:
+        shift = 560 * (ease((t - 4.6) / 1.65) - ease((t - 14) / 1.6))
+        if REFRACTION_CENTER + shift - 164 < W:
+            refraction_glass(im, REFRACTION_CENTER + shift, t)
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle(
+        (51, 906, 646, 1042), 23, fill="#12293a", outline="#b29271", width=2
+    )
+    if t < 4.6:
+        title = ("A seta atrás do copo", "virou de verdade?")
+        footer = ("Compare com a seta de cima.", "Que lado a de baixo aponta?")
+    elif t < 8.5:
+        title = ("Afaste o copo.", "Olhe o papel.")
+        footer = ("As duas apontam pra direita.", "As setas no papel ficaram paradas.")
+    elif t < 14:
+        title = ("A luz muda", "de caminho.")
+        footer = (
+            "A água e o copo desviam a luz.",
+            "À distância certa, a imagem inverte.",
+        )
+    else:
+        title = ("Olhe de novo", "através da água.")
+        footer = ("A inversão é de lado.", "O copo funciona como lente cilíndrica.")
+    label(im, 175, title[0], 53, "#fff7e6")
+    label(im, 246, title[1], 57, "#ffd09d")
+    label(im, 947, footer[0], 32, "#fff7e6")
+    label(im, 996, footer[1], 26, "#cce6ea")
+    label(im, 1098, "SIMULAÇÃO DE REFRAÇÃO", 18, "#b8bcb9", "SansMono-Bold")
+    return im
+
+
+EPISODIOS["2027-01-04"] = (
+    "A seta atrás do copo virou? | refração em lente cilíndrica",
+    reversing_arrow,
+    [(2, 18, [4.6, 8.5, 14])],
+)
